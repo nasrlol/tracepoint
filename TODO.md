@@ -40,3 +40,9 @@ Eigen runner (script dat bij een push getriggerd wordt). Nakijken:
 Wat gebeurt er als het log op de server zijn maximale grootte bereikt (beheermachine lang niet verbonden)?
 Mogelijke richting: oudste tracepoint-records laten vallen en het gat in het rapport melden;
 crashrapporten nooit weggooien. Staat als zwakte W5 in het voorstel.
+
+## Crashes die nog niet in het voorstel staan
+
+- Doelproces hard gestopt (kill -9, OOM-killer, segfault): geen crashrapport mogelijk; alleen wat al in het WAL staat blijft.
+- Trace zelf crasht: laatst bevestigde offset per server op schijf bewaren op de beheermachine, zodat Trace verdergaat waar hij was.
+- Server herstart: WAL op blijvende opslag zetten (niet /tmp, dat kan tmpfs zijn).
