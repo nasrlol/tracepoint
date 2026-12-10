@@ -138,17 +138,10 @@ function Trace-Start-Repl {
     # split the commands that are passed into cmds and arguments
     $cmd, $arg = $line -split ' ', 2
 
-    # im assuming the user pressed enter here
-    {
+    # push the last command to the history and clear the reccomended.
+    $PreviousCommands.Add($line)
+    $AvailableCommands.Clear()
 
-      # --- push the last command to a history
-      
-      $PreviousCommands.Add($line)
-
-
-      # --- clear the availabe commands list
-
-    }
 
     switch($cmd)
     {
