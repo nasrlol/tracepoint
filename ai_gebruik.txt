@@ -1,0 +1,6 @@
+~ ai-gebruik (Claude Code) in tracepoint
+
+
+1. todo.txt aanvullen op basis van de MVP (docs/voorstel.md): mijlpalen, volgorde en "fix next"-lijst opgesteld in dezelfde stijl als de todo.txt van ~/dev/compiler (10 dec)
+2. dit bestand opstellen: overzicht van hoe ik ai gebruik in dit project (10 dec)
+3. refactor: functienamen in source/Trace.ps1 omgezet naar Verb-Noun met Trace-voorvoegsel op het zelfstandig naamwoord, zoals beschreven in todo.txt (Get-TraceTarget, Connect-TraceTarget, Get-TraceCallStack, Start-TraceRepl, ...) (10 dec)
