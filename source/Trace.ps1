@@ -23,10 +23,10 @@ function Trace-Tui {
   #TODO: read source code and display it with breakpoints viisble
 }
 
-function Trace-List-All-Targets {
+function Get-TraceTarget {
   param(
     [Parameter(Mandatory)]
-    [ref] $TargetsIds # this hsould be a hash set with the key as the id and the value being the refernce to the target object
+    [value] $TargetIds # this hsould be a hash set with the key as the id and the value being the refernce to the target object
   )
   # Just gets a list of all runnning processes.
   # We want to filter on poewrshell processes
@@ -47,7 +47,7 @@ function Trace-List-All-Targets {
 
 }
 
-function Trace-Parse-Function-Crash-Output {
+function ConvertFrom-TraceCrashOutput {
 
 }
 
@@ -55,7 +55,7 @@ function Trace-Parse-Function-Crash-Output {
 # Basically creates an IPC connectoin to the target id 
 # https://learn.microsoft.com/en-us/dotnet/api/system.management.automation.runspaces.namedpipeconnectioninfo?view=powershellsdk-7.6.0
 
-function Trace-Attach-To-Target {
+function Connect-TraceTarget {
   [CmdletBinding()]
   param([Parameter(Mandatory)][int]$Id)
 
@@ -65,7 +65,7 @@ function Trace-Attach-To-Target {
   $file_ast;
 }
 
-function Trace-Handle-Debug-Action {
+function Invoke-TraceDebugAction {
   # https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_debuggers?view=powershell-7.6
   # Set-PSBreakpoint: Sets breakpoints on lines, variables, and commands.
   # Get-PSBreakpoint: Gets breakpoints in the current session.
@@ -79,7 +79,7 @@ function Trace-Handle-Debug-Action {
 }
 
 
-function Trace-Get-Back-Trace {
+function Get-TraceCallStack {
   param([Parameter(Mandatory)][int]$Id)
   # TODO: this doesnt work when in a script.
   # we need to call an api that handles this
@@ -90,13 +90,13 @@ function Trace-Get-Back-Trace {
 }
 
 
-function Trace-Start-Repl {
+function Start-TraceRepl {
 
   $commands = [TraceTarget][ordered]@{
-    "list"       = Trace-List-All-Targets 
-    "attach"     = Trace-Attach-To-Target
-    "bt"         = Trace-Get-Back-Trace
-    "backtrace"  = Trace-Get-Back-Trace
+    "list"       = Get-TraceTarget 
+    "attach"     = Connect-TraceTarget
+    "bt"         = Get-TraceCallStack
+    "backtrace"  = Get-TraceCallStack
   }
 
   
@@ -146,14 +146,14 @@ function Trace-Start-Repl {
     switch($cmd)
     {
 
-      "list"   { Trace-List-All-Targets      | Out-Host }
-      "attach" { Trace-Attach-To-Target      $arg       }
-      "bt"     { Trace-Get-Back-Trace        $arg       }
-      "q"      { return                                 }
-      "exit"   { return                                 }
+      "list"   { Get-TraceTarget     | Out-Host }
+      "attach" { Connect-TraceTarget $arg       }
+      "bt"     { Get-TraceCallStack  $arg       }
+      "q"      { return                         }
+      "exit"   { return                         }
     }
   }
 }
 
 
-Trace-Start-Repl;
+Start-TraceRepl;
