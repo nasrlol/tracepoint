@@ -7,9 +7,9 @@ $statusFile = Join-Path $Sandbox 'health/status.json'
 $null = New-Item -ItemType Directory -Force (Split-Path $statusFile)
 $teller = 0
 while ($true) {
-  $teller++
-  if ($teller -eq 5) { Remove-Item $statusFile -ErrorAction Ignore } else { @{ teller = $teller; tijd = (Get-Date).ToString('o') } | ConvertTo-Json | Set-Content $statusFile }
-  $status = Get-Content $statusFile -Raw | ConvertFrom-Json
-  "ronde $($status.teller): gezond"
-  Start-Sleep -Seconds $IntervalSeconds
+    $teller++
+    if ($teller -eq 5) { Remove-Item $statusFile -ErrorAction Ignore } else { @{ teller = $teller; tijd = (Get-Date).ToString('o') } | ConvertTo-Json | Set-Content $statusFile }
+    $status = Get-Content $statusFile -Raw | ConvertFrom-Json
+    "ronde $($status.teller): gezond"
+    Start-Sleep -Seconds $IntervalSeconds
 }

@@ -8,17 +8,17 @@ $Sandbox = if ($env:TRACE_SANDBOX) { $env:TRACE_SANDBOX } else { Join-Path $PSSc
 $pidFile = Join-Path $Sandbox 'pids.json'
 
 if (-not (Test-Path $pidFile)) {
-  "geen ${pidFile}: er draait niets"
-  return
+    "geen ${pidFile}: er draait niets"
+    return
 }
 
 foreach ($entry in Get-Content $pidFile -Raw | ConvertFrom-Json) {
-  $p = Get-Process -Id $entry.Id -ErrorAction Ignore
-  if ($p -and $p.CommandLine -like "*$($entry.Path)*") {
-    Stop-Process -Id $entry.Id
-    "gestopt: $($entry.Name) ($($entry.Id))"
-  } else {
-    "al weg: $($entry.Name) ($($entry.Id))"
-  }
+    $p = Get-Process -Id $entry.Id -ErrorAction Ignore
+    if ($p -and $p.CommandLine -like "*$($entry.Path)*") {
+        Stop-Process -Id $entry.Id
+        "gestopt: $($entry.Name) ($($entry.Id))"
+    } else {
+        "al weg: $($entry.Name) ($($entry.Id))"
+    }
 }
 Remove-Item $pidFile
