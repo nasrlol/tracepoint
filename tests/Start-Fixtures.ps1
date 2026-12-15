@@ -7,7 +7,7 @@
 #   ./tests/Start-Fixtures.ps1 -Name Backup-Folder  een deel
 [CmdletBinding()]
 param(
-  [string[]]$Name = '*'
+    [string[]]$Name = '*'
 )
 $ErrorActionPreference = 'Stop'
 $Sandbox = if ($env:TRACE_SANDBOX) { $env:TRACE_SANDBOX } else { Join-Path $PSScriptRoot 'sandbox' }
@@ -16,19 +16,19 @@ $pidFile = Join-Path $Sandbox 'pids.json'
 $null = New-Item -ItemType Directory -Force $outDir
 
 if (Test-Path $pidFile) {
-  throw "$pidFile bestaat al: draaien de fixtures nog? Eerst ./tests/Stop-Fixtures.ps1"
+    throw "$pidFile bestaat al: draaien de fixtures nog? Eerst ./tests/Stop-Fixtures.ps1"
 }
 
 $pwsh = (Get-Process -Id $PID).Path
 $scripts = Get-ChildItem (Join-Path $PSScriptRoot 'fixtures') -Filter '*.ps1' |
-  Where-Object { $n = $_.BaseName; $Name | Where-Object { $n -like $_ } }
+    Where-Object { $n = $_.BaseName; $Name | Where-Object { $n -like $_ } }
 
 $started = foreach ($script in $scripts) {
-  $p = Start-Process -FilePath $pwsh -PassThru `
-    -ArgumentList '-NoLogo', '-NoProfile', '-NonInteractive', '-File', $script.FullName `
-    -RedirectStandardOutput (Join-Path $outDir "$($script.BaseName).out") `
-    -RedirectStandardError (Join-Path $outDir "$($script.BaseName).err")
-  [pscustomobject]@{ Name = $script.BaseName; Id = $p.Id; Path = $script.FullName }
+    $p = Start-Process -FilePath $pwsh -PassThru `
+        -ArgumentList '-NoLogo', '-NoProfile', '-NonInteractive', '-File', $script.FullName `
+        -RedirectStandardOutput (Join-Path $outDir "$($script.BaseName).out") `
+        -RedirectStandardError (Join-Path $outDir "$($script.BaseName).err")
+    [pscustomobject]@{ Name = $script.BaseName; Id = $p.Id; Path = $script.FullName }
 }
 
 $started | ConvertTo-Json -AsArray | Set-Content $pidFile
