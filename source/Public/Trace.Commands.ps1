@@ -9,6 +9,15 @@ class TraceTarget
     [string] $User # apparatnly this is usefull on servers to see to who this function belongs to 
     [string] $Name
     [string] $Path
+    # NOTE: I don't know yet how usefull this is going to be if we are just going to be reading script blocks and breaking on lines
+    []
+}
+
+class TraceSession
+{
+    [List[TraceTarget]] $Targets 
+    [PSSession]         $Session
+
 }
 
 function Get-TraceTarget {
@@ -19,8 +28,6 @@ function Get-TraceTarget {
     # We want to filter on poewrshell processes
     # Get-Process
     # Enter-PSHostProcessInfo
-
-    
 
     # cache the results in a lookupbable manner
     foreach ($hostProc in Get-PSHostProcessInfo) {
@@ -76,4 +83,10 @@ function Get-TraceCallStack {
     Enter-PSHostProcess -Id  $Id
     Debug-Runspace -Id 1
     Get-PSCallStack
+}
+
+
+function Connect-To-Remote {
+
+
 }
