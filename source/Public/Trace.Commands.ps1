@@ -9,7 +9,7 @@ using namespace System.Collections.Specialized;
 class TraceTarget
 {
     [int] $Id
-    # apparatnly this is usefull on servers to see to who this function belongs to 
+    # apparatnly this is usefull on servers to see to who this function belongs to
     [string] $Script
     [string] $Path
 }
@@ -25,7 +25,7 @@ function Get-TraceTarget {
     # cache the results in a lookupbable manner
     foreach ($hostProc in Get-PSHostProcessInfo) {
 
-        # us being in the process list confuses me at the moment :)  
+        # us being in the process list confuses me at the moment :)
         if($hostProc.ProcessId -eq $PID)
         {
             continue
@@ -79,7 +79,7 @@ function Get-TraceCallStack {
 
 class TraceServer
 {
-    [List[TraceTarget]] $Targets 
+    [List[TraceTarget]] $Targets
     [PSSession]         $Session
     [string]            $HostName          # ssh name, for WinRM it was ComputerName
     [int]               $Port = 22         # default ssh port
@@ -89,41 +89,13 @@ class TraceServer
 
 # TODO: global variable that tracks the server states
 
-
-
-# Parse yml file configuration and allows us to conenct to it 
-
-functoin Read-TraceInventory
-{
-    param($Group, [hashtable]$Vars, [OrderedDictionary]$Hosts)
-
-    $vars = $Vars.Clone()
-    if($Group.vars)
-    {
-        foreach ($k in $Group.vars.Keys)
-        {
-            $vars[$k] = $Group.vars[$k]
-        }
-    }
-
-    if ($Group.hosts)
-    {
-
-        foreach($name in $Group.hosts.Keys)
-        {
-            
-
-        }
-    }
-}
-
 function Import-TraceServer
 {
 
     param([Parameter(Mandatory)] [string]$Path)
 
-    # import and link to the powershell yaml module for 
-    # parsing the server configuration and imoporting it 
+    # import and link to the powershell yaml module for
+    # parsing the server configuration and imoporting it
     Import-Module powershell-yaml
     $file = (Resolve-Path $Path).Path
     $dir  = Split-Path $file
