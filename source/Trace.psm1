@@ -41,4 +41,4 @@ foreach ($file in $private) {
 
 
 # Only these are visible to whoever imports the module (keep in sync with FunctionsToExport in Trace.psd1).
-Export-ModuleMember -Function 'Get-TraceTarget', 'Connect-TraceTarget', 'Get-TraceCallStack'
+Export-ModuleMember -Function 'Get-TraceTarget', 'Connect-TraceTarget', 'Get-TraceCallStack', 'Connect-TraceServer'

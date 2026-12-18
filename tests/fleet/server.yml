@@ -1,0 +1,10 @@
+all:
+  vars:
+    ansible_user: dbg                       # user that up.sh creates on the VM
+    ansible_ssh_private_key_file: key       # relative to this file; up.sh generates it
+  children:
+    lab:
+      vars:
+        trace_debug: true
+      hosts:
+        vm01: { ansible_host: localhost, ansible_port: 2222 }

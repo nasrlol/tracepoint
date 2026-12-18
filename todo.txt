@@ -10,31 +10,16 @@
 -- deadlines en coachingmomenten van het vak in de agenda zetten (feedback 17 nov: agenda en planning respecteren); bij elke nieuwe versie een wijzigingenlijst in de comments
 
 
-~ fix next (source/Trace.ps1, na de REPL-herschrijving in a5aa08d)
+~ fix next (source/Public/Trace.Commands.ps1)
 
 
-source/Trace.ps1:29: parameter heet $TargetsIds, maar regel 42 gebruikt $TargetIds (bestaat niet) -> .Add() op $null faalt per proces; en een [ref] moet via .Value -> geen [ref]-parameter: de functie geeft gewoon objecten terug en de beller cachet ze
-source/Trace.ps1:29: [Parameter(Mandatory)] terwijl regel 96 en 149 de functie zonder argument aanroepen -> pwsh vraagt interactief om "TargetsIds:" bij elke list
-source/Trace.ps1:46: geeft $proc_info terug, de variabele heet $procInfo (regel 36) -> list toont niets; $id en $name (regel 40-41) worden toegewezen maar niet gebruikt (lint: PSUseDeclaredVarsMoreThanAssignments); eigen $PID niet uitgesloten
-source/Trace.ps1:11: class TraceTarget wordt nergens echt gebruikt, en klassen in een module worden niet geëxporteerd en laten zich niet herladen in dezelfde sessie -> [pscustomobject] met PSTypeName 'Trace.Script' (server, PID, gebruiker, pad; zie ~ M1)
-source/Trace.ps1:62: Get-PSCallStack($Id) geeft de callstack van de eigen sessie, niet van het doel (en Get-PSCallStack heeft geen positionele parameter, dus $Id geeft een fout) -> eerst attachen: NamedPipeConnectionInfo($Id) -> CreateRunspace -> Open, dan Get-Runspace -Id 1 in het doel
-source/Trace.ps1:63: [Parser]::ParseFile() zonder pad faalt -> pad uit de callstack van het doel, of de AST uit het geheugen (zie ~ M1: command breakpoint op '*')
-source/Trace.ps1:87: Enter-PSHostProcess werkt alleen interactief: in een functie of script draaien Debug-Runspace -Id 1 en Get-PSCallStack (regel 88-89) gewoon lokaal, op de eigen runspace -> zelfde weg als attach (NamedPipeConnectionInfo), en de callstack via een breakpoint-actie in runspace 1 ophalen (Get-PSCallStack in de geattachte runspace geeft de stack van die runspace, niet van het script)
-source/Trace.ps1:95: [TraceTarget][ordered]@{...} faalt (TraceTarget heeft geen eigenschappen list/attach/bt), en de waarden zijn aanroepen, geen scriptblocks: Trace-List-All-Targets en Trace-Attach-To-Target draaien al bij het opbouwen van de tabel (en vragen om hun verplichte parameters) -> @{ list = { ... } } en de switch op regel 146 vervangen door één opzoeking in die tabel (nu staan de commando's twee keer)
-source/Trace.ps1:104: [Array[string]]::new() is geen type, faalt -> [List[string]]::new(); $AvailableCommands wordt verder alleen geleegd (regel 143)
-source/Trace.ps1:113: ReadKey vóór Read-Host: elke ronde slikt de eerste toets in (NoEcho), en daarna begint Read-Host een nieuwe lege regel, dus Tab en pijltjes kunnen de invoer nooit aanvullen of vervangen -> geen eigen regeleditor bouwen: PSReadLine heeft al geschiedenis en tab-aanvulling
-source/Trace.ps1:116: Tab: foreach over een hashtable loopt één keer over het hele object, $command[0] is dan $null, en $key.Character is bij Tab altijd een tab, nooit de eerste letter van een commando -> vervalt met :113
-source/Trace.ps1:121: $PreviousCommands += 1 voegt 1 toe aan de lijst (en maakt er een object[] van) in plaats van $PreviousCommandsIdx te verhogen; regel 129 $PreviousCommands -= 1 geeft een fout; .Length (regel 119, 127) bestaat niet op List[string] -> .Count -> vervalt met :113
-source/Trace.ps1:127: && is in pwsh 7 de pipeline-ketenoperator, geen logische en: de voorwaarde geeft een array van twee booleans en is dus altijd waar -> -and
-source/Trace.ps1:8: NOTE: aangevuld worden met de PID's van list -> [ArgumentCompleter({ (Get-PSHostProcessInfo).ProcessId })] op de -Id-parameter, dan vult pwsh zelf aan met Tab en is er geen globale cache nodig
-source/Trace.ps1:146: switch zonder default: een onbekend commando of een lege regel doet niets -> default { "onbekend commando: $cmd" }
-source/Trace.ps1:137: Read-Host (en ReadKey op regel 113) faalt onder -NonInteractive, dus de REPL draait niet via C-c r in Emacs -> REPL alleen in een echte terminal; de cmdlets zelf moeten zonder REPL werken (pwsh is de REPL, voorstel: cmdlets in een pipeline)
-source/Trace.ps1:159: Trace-Start-Repl; draait bij het laden van het bestand -> weg zodra het een module is (Import-Module mag niets starten)
-source/Trace.ps1:17: Trace-Gui en Trace-Tui (regel 21) staan in de extra's, niet in het MVP (voorstel: Extra) -> weg tot het MVP af is; ook de lege stubs Trace-Parse-Function-Crash-Output (regel 50, hoort bij M3) en Trace-Handle-Debug-Action (regel 68, hoort bij M4)
-x source/Trace.ps1:146: switch($line) matchte nooit 'attach 123' -> switch($cmd)
-x source/Trace.ps1:149: uitvoer van list verscheen niet (de tabelopmaak wacht op het einde van de pipeline, die in een eindeloze lus nooit komt) -> | Out-Host
-x source/Trace.ps1:151: bt-commando toegevoegd (werkt nog niet, zie :87)
-x source/Trace.ps1:26: functienamen volgen Verb-Noun niet: Trace-List-All-Targets, Trace-Attach-To-Target, Trace-Get-Back-Trace, Trace-Start-Repl hebben meerdere koppeltekens (lint faalt hierop), en "Trace" is zelf een goedgekeurd werkwoord -> voorvoegsel op het zelfstandig naamwoord: Get-TraceTarget, Connect-TraceTarget, Get-TraceCallStack (voorstel: "cmdlets met voorvoegsel Trace"); ook Start-TraceRepl, ConvertFrom-TraceCrashOutput, Invoke-TraceDebugAction
+Get-TraceTarget: class TraceTarget bestaat niet op een server (Invoke-Command stuurt alleen de functietekst) en klassen in een module worden niet geëxporteerd en laten zich niet herladen in dezelfde sessie -> [pscustomobject] met PSTypeName 'Trace.Script' (server, PID, gebruiker, pad), of de module via Connect-TraceServer naar de server kopiëren
+Connect-TraceTarget: Get-PSCallStack($Id) geeft de callstack van de eigen sessie, niet van het doel (en Get-PSCallStack heeft geen positionele parameter) -> eerst attachen: NamedPipeConnectionInfo($Id) -> CreateRunspace -> Open, dan Get-Runspace -Id 1 in het doel (zie archived/poc/attach/debug.ps1)
+Connect-TraceTarget: [Parser]::ParseFile() zonder pad faalt -> pad uit de callstack van het doel, of de AST uit het geheugen (zie ~ M1: command breakpoint op '*')
+Get-TraceCallStack: Enter-PSHostProcess werkt alleen interactief: in een functie draaien Debug-Runspace -Id 1 en Get-PSCallStack gewoon lokaal -> zelfde weg als attach (NamedPipeConnectionInfo), en de callstack via een breakpoint-actie in runspace 1 ophalen
+Connect-TraceTarget, Get-TraceCallStack: -Id aanvullen met [ArgumentCompleter({ (Get-PSHostProcessInfo).ProcessId })], dan vult pwsh zelf aan met Tab
+x eigen REPL (Start-TraceRepl) weg: pwsh + PSReadLine is de REPL; lege stubs (Gui, Tui, crash-output, debug-action) weg tot hun mijlpaal
+x functienamen Verb-Noun met Trace-voorvoegsel op het zelfstandig naamwoord: Get-TraceTarget, Connect-TraceTarget, Get-TraceCallStack
 
 
 ~ 0 fundament (module, tests, ci)

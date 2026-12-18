@@ -1,7 +1,7 @@
 # Host -> SSH remoting -> named pipe into the running hello.ps1 pwsh process -> breakpoints with actions.
 param([int]$Seconds = 7)
 $opt = @{ StrictHostKeyChecking = 'no'; UserKnownHostsFile = '/dev/null'; LogLevel = 'ERROR' }
-$s = New-PSSession -HostName 127.0.0.1 -Port 2222 -UserName dbg -KeyFilePath "$PSScriptRoot/key" -Options $opt
+$s = New-PSSession -HostName 127.0.0.1 -Port 2222 -UserName dbg -KeyFilePath "$PSScriptRoot/../../../tests/fleet/key" -Options $opt
 try {
   Invoke-Command $s -ArgumentList $Seconds {
     param($Seconds)
