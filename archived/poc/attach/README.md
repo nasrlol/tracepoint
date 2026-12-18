@@ -5,9 +5,9 @@ breakpoints zetten, zonder interactie, en de waarden terugkrijgen. Keten: host �
 (SSH, subsystem `powershell`) → `NamedPipeConnectionInfo(pid)` → runspace in het doelproces → `Debugger`-API op runspace 1.
 
 ## Draaien
-    ./up.sh                 # Debian 13 arm64 VM (QEMU), pwsh 7.6.5, sshd-subsystem, start hello.ps1 als service
+    ../../../tests/fleet/up.sh                 # Debian 13 arm64 VM (QEMU), pwsh 7.6.5, sshd-subsystem, start hello.ps1 als service
     pwsh ./debug.ps1        # 7 s tracepoint + snapshot, resultaat op de host
-    ./down.sh               # VM stoppen
+    ../../../tests/fleet/down.sh               # VM stoppen
 
 Uitvoer (echt):
 

@@ -6,7 +6,10 @@ archived/poc/attach/run/
 archived/poc/attach/key
 archived/poc/attach/key.pub
 fleet.yml
+tests/fleet/cache/
+tests/fleet/run/
+tests/fleet/key
+tests/fleet/key.pub
 .direnv/
 .modules/
 tests/sandbox/
-build/*.xml
