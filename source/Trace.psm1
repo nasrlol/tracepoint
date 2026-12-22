@@ -30,7 +30,7 @@ class DebugState {
 
 
 
-$private = @(Get-ChildItem -Path (Join-Path $PSScriptRoot 'Private') -Filter *.ps1 -ErrorAction SilentlyContinue)
+$private = @(Get-ChildItem -Path (Join-Path $PSScriptRoot 'Private') -Recurse -Filter *.ps1 -ErrorAction SilentlyContinue)
 foreach ($file in $private) {
     . $file.FullName
 }
@@ -41,4 +41,4 @@ foreach ($file in $private) {
 
 
 # Only these are visible to whoever imports the module (keep in sync with FunctionsToExport in Trace.psd1).
-Export-ModuleMember -Function 'Get-TraceTarget', 'Connect-TraceTarget', 'Get-TraceCallStack', 'Connect-TraceServer'
+Export-ModuleMember -Function 'Get-TraceTarget', 'Connect-TraceTarget', 'Get-TraceCallStack', 'Import-TraceServer', 'Connect-TraceServer'

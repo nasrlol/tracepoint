@@ -8,7 +8,7 @@
     CompatiblePSEditions = 'Core'
 
     # keep in sync with Export-ModuleMember in Trace.psm1
-    FunctionsToExport    = 'Connect-TraceServer', 'Connect-TraceTarget', 'Get-TraceCallStack', 'Get-TraceTarget'
+    FunctionsToExport    = 'Import-TraceServer', 'Connect-TraceServer', 'Connect-TraceTarget', 'Get-TraceCallStack', 'Get-TraceTarget'
     CmdletsToExport      = @()
     AliasesToExport      = @()
     VariablesToExport    = @()

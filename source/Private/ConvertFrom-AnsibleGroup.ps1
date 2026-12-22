@@ -1,19 +1,15 @@
-using namespace System.Collections.Specialized;
+using namespace System.Collections.Specialized
 
-function Read-AnsibleInventory
-{
-    param([Parameter(Mandatory)] [string]$Path)
-
-    Import-Module powershell-yaml -ErrorAction Stop
-    $yaml = Get-Content $Path -Raw | ConvertFrom-Yaml -Ordered
-    if (-not $yaml.all) { throw "${Path}: geen 'all:' bovenaan" }
-
+function ConvertFrom-AnsibleGroup {
+    param($Group)
     $hosts = [ordered]@{}
-    Read-AnsibleGroup -Group $yaml.all -Inherited @{} -Hosts $hosts
+    $overrides = @{}
+    Read-AnsibleGroup -Group $Group -Inherited @{} -Hosts $hosts -Overrides $overrides
 
     foreach ($name in $hosts.Keys)
     {
         $v = $hosts[$name]
+        foreach ($key in $overrides[$name].Keys) { $v[$key] = $overrides[$name][$key] }
         @{
             Name        = $name
             HostName    = $v.ansible_host
@@ -27,7 +23,9 @@ function Read-AnsibleInventory
 
 function Read-AnsibleGroup
 {
-    param($Group, [hashtable]$Inherited, [OrderedDictionary]$Hosts)
+    param($Group, [hashtable]$Inherited, [OrderedDictionary]$Hosts, $Overrides, $Parents = @())
+
+    if ($Parents -contains $Group) { throw 'Circular inventory group' }
 
     # own vars over the inherited ones (Clone: don't change the parent's table)
     $vars = $Inherited.Clone()
@@ -40,7 +38,8 @@ function Read-AnsibleGroup
             if (-not $Hosts.Contains($name)) { $Hosts[$name] = @{} }   # host in two groups: merge
             foreach ($k in $vars.Keys) { $Hosts[$name][$k] = $vars[$k] }
             $own = $Group.hosts[$name]                                 # $null for "vm03:"
-            if ($own) { foreach ($k in $own.Keys) { $Hosts[$name][$k] = $own[$k] } }
+            if (-not $Overrides[$name]) { $Overrides[$name] = @{} }
+            if ($own) { foreach ($k in $own.Keys) { $Overrides[$name][$k] = $own[$k] } }
         }
     }
 
@@ -48,7 +47,8 @@ function Read-AnsibleGroup
     {
         foreach ($child in $Group.children.Keys)
         {
-            Read-AnsibleGroup -Group $Group.children[$child] -Inherited $vars -Hosts $Hosts
+            Read-AnsibleGroup -Group $Group.children[$child] -Inherited $vars -Hosts $Hosts `
+                -Overrides $Overrides -Parents ($Parents + @($Group))
         }
     }
 }
