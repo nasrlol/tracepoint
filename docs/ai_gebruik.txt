@@ -10,6 +10,10 @@ Claude Code
 6. refactor: eigen REPL (Start-TraceRepl) verwijderd, pwsh + PSReadLine is de REPL; lege stubs (Trace-Gui, Trace-Tui, Get-Session, ConvertFrom-TraceCrashOutput, Invoke-TraceDebugAction) verwijderd; publieke cmdlets tijdens de ontwikkeling samen in source/Public/Trace.Commands.ps1; trace.ps1 opent een pwsh met de module geladen (15 dec)
 7. uitleg en review bij Get-TraceTarget (zelf geschreven): waarom Get-PSHostProcessInfo, het scriptpad uit de CommandLine en de gebruiker; twee fouten aangewezen ($proc.ProcessId -> $proc.Id, $line -> $proc.CommandLine) en getest op de fixtures (15 dec)
 9. compileerfouten opgelost in Trace.psm1 en Trace.Commands.ps1: ontbrekende namespaces, Trace-DebugInfo heet nu TraceDebugInfo (geen koppelteken toegestaan), de functies in die klasse zijn methodes, Script en Path terug in TraceTarget (23 dec)
+12. testvloot: tests/fleet/up.sh en down.sh laten schrijven, zodat ze een instelbaar aantal virtuele machines starten en stoppen, en Trace daarop laten testen (27 dec)
+13. connect en scan in source/Trace.Client.ps1 laten invullen, en hulp bij de parallelle versie van Find-TraceScript met -AsJob (27 dec)
+14. experiment voor het crashrapport: het idee van de breakpoint op $StackTrace en de test ervan kwamen van Claude (27 dec)
+15. README ingekort, verouderde commentaar verwijderd, todo.txt en docs/architectuur.md bijgewerkt, en docs/stand-van-zaken.md herschreven (27 dec)
 
 Codex
 

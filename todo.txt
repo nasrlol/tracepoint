@@ -1,7 +1,7 @@
 ~ volgorde
 
 
--- nu: de eigen REPL loslaten (pwsh + PSReadLine is de REPL, zie :113 en :8 in fix next), 0 fundament afwerken (module) en M1 starten met Get-TraceTarget lokaal op de fixtures, pas daarna over SSH
+-- nu: M1 afmaken (parallelle discovery, bevroren server, Test-TraceServer), dan logs van een server aan de prompt (M2), dan het crashrapport (M3)
 -- 0 fundament -> 1 testvloot -> M1 de vloot zien -> M2 logs -> M3 crashrapport -> M4 live meekijken
 -- bouw de mijlpalen in deze volgorde: elke mijlpaal levert iets werkends op, alle vier samen = MVP (docs/voorstel.md:49)
 -- "af" = werkt op de 5 testservers, niet = tests slagen (docs/voorstel.md:30)
@@ -10,42 +10,36 @@
 -- deadlines en coachingmomenten van het vak in de agenda zetten (feedback 17 nov: agenda en planning respecteren); bij elke nieuwe versie een wijzigingenlijst in de comments
 
 
-~ fix next (source/Public/Trace.Commands.ps1)
+~ fix next
 
 
-Get-TraceTarget: class TraceTarget bestaat niet op een server (Invoke-Command stuurt alleen de functietekst) en klassen in een module worden niet geëxporteerd en laten zich niet herladen in dezelfde sessie -> [pscustomobject] met PSTypeName 'Trace.Script' (server, PID, gebruiker, pad), of de module via Connect-TraceServer naar de server kopiëren
-Connect-TraceTarget: Get-PSCallStack($Id) geeft de callstack van de eigen sessie, niet van het doel (en Get-PSCallStack heeft geen positionele parameter) -> eerst attachen: NamedPipeConnectionInfo($Id) -> CreateRunspace -> Open, dan Get-Runspace -Id 1 in het doel (zie archived/poc/attach/debug.ps1)
-Connect-TraceTarget: [Parser]::ParseFile() zonder pad faalt -> pad uit de callstack van het doel, of de AST uit het geheugen (zie ~ M1: command breakpoint op '*')
-Get-TraceCallStack: Enter-PSHostProcess werkt alleen interactief: in een functie draaien Debug-Runspace -Id 1 en Get-PSCallStack gewoon lokaal -> zelfde weg als attach (NamedPipeConnectionInfo), en de callstack via een breakpoint-actie in runspace 1 ophalen
-Connect-TraceTarget, Get-TraceCallStack: -Id aanvullen met [ArgumentCompleter({ (Get-PSHostProcessInfo).ProcessId })], dan vult pwsh zelf aan met Tab
-x eigen REPL (Start-TraceRepl) weg: pwsh + PSReadLine is de REPL; lege stubs (Gui, Tui, crash-output, debug-action) weg tot hun mijlpaal
+Find-TraceScript.ps1: scan gebruikt nog de oude functie, server per server -> helptekst naar Find-TraceScriptsParallel verplaatsen, oude functie weg, nieuwe hernoemen naar Find-TraceScript
+Connect-TraceTarget: attach met een PID van een server geeft een vage fout van Open() -> duidelijke melding dat er lokaal geen proces met die PID is
+x discovery als los script (Remote/Get-Targets.ps1), lokaal en via Invoke-Command -FilePath; de client maakt de TraceTarget-objecten
+x Connect-TraceTarget en Get-TraceCallStack via NamedPipeConnectionInfo en runspace 1 van het doel; Tab vult script, proces en PID aan
+x lege stubs (Gui, Tui, crash-output, debug-action) weg tot hun mijlpaal; de prompt zit in source/Trace.Client.ps1
 x functienamen Verb-Noun met Trace-voorvoegsel op het zelfstandig naamwoord: Get-TraceTarget, Connect-TraceTarget, Get-TraceCallStack
 
 
 ~ 0 fundament (module, tests, ci)
 
 
-source/Trace.ps1:1: één los script -> source/Trace.psm1 die Public/*.ps1 en Private/*.ps1 dot-sourcet en alleen Public exporteert, plus source/Trace.psd1 (New-ModuleManifest: PowerShellVersion = '7.4', RequiredModules = powershell-yaml, FunctionsToExport expliciet, geen wildcards)
-README.md:1: alleen "# Trace" -> wat het is, vereisten (pwsh 7.4+, sshd powershell-subsystem), installatie, de pipeline Import-TraceServer | Find-TraceScript | Connect-TraceScript, hoe je tests draait (./build.ps1), link naar docs/
+x module: source/Trace.psd1 + Trace.Library.psm1, Public/ en Private/, alleen Public geëxporteerd
+x README: wat het is, starten, testvloot, tests, links naar docs/
 -- ci op de eigen runner: getriggerd bij een push, draait ./build.ps1; nakijken op welke machine en of die KVM heeft (dan kunnen de veerkrachttests met VM's ook in CI)
 -- docs/specs/ map met per mijlpaal een spec-bestand; docs/architectuur.md bijwerken als een ontwerpkeuze verandert
 -- voorstel (Testen): integratietests als eigen categorie noemen, ze bewijzen "af"; tests/integration/ bestaat al
 -- docs: about_Modules, about_Module_Manifests, New-ModuleManifest, about_Functions_Advanced, about_Comment_Based_Help, approved verbs (Get-Verb), pester.dev/docs/quick-start + /usage/configuration, PSScriptAnalyzer overview (learn.microsoft.com/powershell/utility-modules/psscriptanalyzer)
-x build.ps1 met taken all / test / unit / integration / lint, uitvoerbaar met shebang; NUnit XML naar build/ voor de runner
+x build.ps1 met taken all / test / integration / lint, uitvoerbaar met shebang
 x tests/unit/ en tests/integration/ met Pester 6; lint (PSScriptAnalyzer uit PSES) faalt op Warning/Error/ParseError, in tests zonder PSUseDeclaredVarsMoreThanAssignments (vals alarm bij Pester)
 
 
 ~ 1 testvloot: 5 testservers
 
 
-archived/poc/attach/up.sh:41: start één VM met een vaste poort (2222), een vaste naam en een vaste sleutel -> parameter voor het aantal VM's (n=5), poort 2222+n, eigen overlay en seed per VM, hostnaam vm0n; down.sh stopt ze allemaal
-archived/poc/attach/up.sh:37: aarch64 op een x86_64-host zonder /dev/kvm = TCG-emulatie (~72 s voor één VM; 5 tegelijk wordt traag) -> x86_64 debian-13-genericcloud image + qemu-system-x86_64, en jezelf in de groep kvm (NixOS: users.users.nasr.extraGroups = [ "kvm" ])
--- de testvloot hoort niet in archived/: verplaatsen naar tests/fleet/ (up.sh, down.sh), archived/poc/attach blijft als bewijs van de PoC; .gitignore-regels (cache/, run/, key) meeverhuizen
--- tests/fixtures/*.ps1 op elke VM zetten (cloud-init write_files of scp) en starten als systemd-units, zoals hello.ps1 in de PoC
--- vm05 bewust onbereikbaar laten (staat in de inventaris, VM niet gestart) voor de demo en de veerkrachttests
--- fleet.yml voor de testvloot genereren uit up.sh (groep lab, 5 hosts, poorten 2222..2226); fleet.yml staat al in .gitignore
+x tests/fleet/up.sh [aan] [uit]: n VMs (x86_64 met KVM, poort 2222+), fixtures als systemd-units, fleet.yml gegenereerd met onbereikbare servers erin; down.sh stopt ze allemaal
 -- docs: cloud-init NoCloud datasource (cloudinit.readthedocs.io/en/latest/reference/datasources/nocloud.html), QEMU user networking hostfwd, PowerShell remoting over SSH (sshd Subsystem-regel)
-tests/integration/Fixtures.Tests.ps1:77: 'schrijft geen wachtwoord weg' zoekt alleen naar de woorden Password/SecureString, niet naar het wachtwoord zelf, dus een gelekt wachtwoord valt niet op -> het wachtwoord in tests/fixtures/Sync-Users.ps1:21 vanuit de test laten vastzetten (parameter of omgevingsvariabele) en op die waarde zoeken; dezelfde controle later op het crashrapport (M3 maskeren)
+-- test dat Sync-Users.ps1 zijn wachtwoord nergens wegschrijft: het wachtwoord vanuit de test vastzetten (parameter of omgevingsvariabele) en op die waarde zoeken; dezelfde controle op het crashrapport (M3 maskeren)
 tests/Start-Fixtures.ps1:34: pids.json wordt pas na de lus geschreven; faalt Start-Process halverwege ($ErrorActionPreference = 'Stop'), dan draaien de al gestarte fixtures door zonder pids.json en vindt Stop-Fixtures.ps1 ze niet -> pids.json in een finally schrijven of na elk gestart proces bijwerken
 x lokale doelwitten in tests/fixtures/: Invoke-Crash (regel 12, $teller = 5), Watch-DiskSpace (Start-Transcript), Invoke-LogRotation (Add-Content / Out-File), Watch-Process (>>), Backup-Folder ($teller, $size), Sync-Users (PSCredential), Invoke-Mule (eindeloos, vaste breakpointregels 20 en 28); schrijven alleen in tests/sandbox/ of $env:TRACE_SANDBOX
 x tests/Start-Fixtures.ps1 / Stop-Fixtures.ps1: als losse pwsh -File-processen op de achtergrond, PID's in tests/sandbox/pids.json
@@ -55,23 +49,19 @@ x tests/Start-Fixtures.ps1 / Stop-Fixtures.ps1: als losse pwsh -File-processen o
 
 
 -- af als: Find-TraceScript toont op 5 servers tegelijk alle pwsh-scripts met PID, gebruiker en pad; een ongeldige of onbereikbare server geeft een fout met zijn naam en houdt de rest niet op
--- discovery lokaal eerst: Get-TraceTarget op de fixtures (./tests/Start-Fixtures.ps1), daarna hetzelfde via Invoke-Command in een SSH-sessie
--- discovery via Get-PSHostProcessInfo, niet via Get-Process pwsh: het leest de PSHost-sockets in /tmp (CoreFxPipe_PSHost.<start>.<pid>...), is onafhankelijk van de procesnaam (op NixOS .pwsh-wrapped) en geeft alleen processen waaraan je mag attachen; eigen $PID uitsluiten
 -- scriptpad, route 1: CommandLine van het proces (Get-Process -Id): -File <pad> of het eerste argument; lastig bij -Command, spaties in het pad en relatieve paden (relatief tegenover /proc/<pid>/cwd); niet-scripts: interactieve pwsh, pwsh -sshs, PowerShell Editor Services
 -- scriptpad, route 2 (getest op Invoke-Mule): attachen en SetCommandBreakpoint('*') op runspace 1; de actie geeft via Get-PSCallStack het absolute pad, de regel en de functie; breakpoint meteen na de eerste treffer weg (vuurt op elk commando); een script in een lange Start-Sleep antwoordt pas bij het volgende commando -> timeout, dan terugvallen op route 1
 -- spec voor het scriptpad met de gevallen hierboven als Pester-tabel (Get-ScriptPath op een opdrachtregel-string)
-archived/fleet.example.yml:18: "TODO: schrijf een parser hiervoor" -> Import-TraceServer (Public/Import-TraceServer.ps1): ConvertFrom-Yaml, all -> children -> hosts recursief aflopen, vars erven van groep naar subgroep naar host (host wint), defaults invullen (ansible_host = naam, ansible_port = 22, trace_debug = false), onbekende variabelen negeren; uitvoer: één [pscustomobject] per server met PSTypeName 'Trace.Server'
+x Import-TraceServer: YAML en tien andere formaten, groepen en vars erven, validatie van poort, debug en dubbele namen, paden tegenover de map van de inventaris
 -- fleet.example.yml terug naar de root (README en de voorbeeld-inventaris horen bij het project, niet bij het archief; archived/* staat in .gitignore, dus het bestand zit nu niet in git en ontbreekt in elke clone); de PoC-groep lab wijst nu naar archived/poc/attach/key
--- validatie in Import-TraceServer: verplichte velden, types (poort is int 1..65535, trace_debug is bool en geen string 'true'), unieke hostnamen over alle groepen heen; fout met bestand, groep en hostnaam; een host in twee groepen: afspraak vastleggen in de spec (Ansible voegt samen)
--- ~ in ansible_ssh_private_key_file en relatieve paden oplossen tegenover de map van fleet.yml, niet de huidige map
--- Private/New-TraceSession: één New-PSSession -HostName -Port -UserName -KeyFilePath per server, hergebruikt door alle cmdlets (voorstel: één SSH-sessie per server); timeout instellen zodat een onbereikbare server snel faalt
+x Connect-TraceServer: één sessie per server, hergebruikt, timeout 5 s; connect en scan aan de prompt, getest op 6 VMs + 1 onbereikbare
 -- Test-TraceServer: per server pwsh-versie >= 7.4, powershell-subsystem (= sessie lukt), rechten om te attachen (zelfde gebruiker als de scripts of root: de PSHost-socket is srwxr-xr-x van de eigenaar, en /tmp niet afgeschermd); uitvoer per server met wat ontbreekt (SWOT W2, T2)
--- Find-TraceScript: Get-TraceTarget in elke sessie, uitvoer 'Trace.Script' met server, PID, gebruiker en pad, pipelinebaar vanuit Import-TraceServer
--- parallel: Invoke-Command -Session @(alle sessies) -ThrottleLimit (standaard 32, instelbaar) voor servercontrole en discovery; resultaten verschijnen zodra ze binnenkomen; fouten per server opvangen (-ErrorVariable, PSComputerName) zodat één server de rest niet stopt
+-- parallel: één job per server (Invoke-Command -AsJob) met Wait-Job -Timeout; testen met een bevroren VM (kill -STOP op qemu): de oude versie bleef hangen; nagaan of Stop-Job op een bevroren server ook hangt
+-- tests voor connect en scan: zonder VMs (foutmeldingen) in Client.Tests.ps1, met VMs in een aparte suite buiten ./build.ps1 all
 -- unittests met Mock voor New-PSSession / Invoke-Command / Get-PSHostProcessInfo / Get-Process; inventaris-tests op losse YAML-bestanden in tests/data/ (geldig, ontbrekend veld, dubbele naam, verkeerde types, geneste groepen)
--- integratietest: Start-Fixtures, Get-TraceTarget vindt alle fixtures met het juiste pad, Stop-Fixtures
+x integratietest: Get-TraceTarget vindt alle fixtures met het juiste pad
 -- performancetest: Measure-Command over 5 servers < som van de tijden per server (voorstel: Testen)
--- comment-based help met voorbeelden bij elke Public-functie, vanaf de eerste functie
+x comment-based help met voorbeelden bij elke Public-functie (Help.Tests.ps1 controleert het)
 -- docs: Get-PSHostProcessInfo, powershell-yaml (ConvertFrom-Yaml, -Ordered), Ansible inventory guide (groups, children, vars, variable precedence), New-PSSession (-HostName, -KeyFilePath, -Options), Invoke-Command (-Session, -ThrottleLimit), about_Remote_Output, about_Remote_Troubleshooting, Get-Process (CommandLine op Linux), ForEach-Object -Parallel, about_Functions_Advanced_Parameters (ValidateSet/ValidateRange), about_Pipelines (ValueFromPipelineByPropertyName), pester.dev/docs/usage/mocking
 
 
@@ -79,10 +69,10 @@ archived/fleet.example.yml:18: "TODO: schrijf een parser hiervoor" -> Import-Tra
 
 
 -- af als: Get-TraceLog haalt het log op van een script dat Start-Transcript gebruikt
--- logpaden vinden: [Parser]::ParseFile (using namespace System.Management.Automation.Language) -> $ast.FindAll({ $args[0] -is [CommandAst] }, $true) -> Start-Transcript -Path, Out-File -FilePath, Add-Content / Set-Content -Path, en > / >> (FileRedirectionAst)
+-- logpaden vinden (alleen Start-Transcript werkt nu): [Parser]::ParseFile (using namespace System.Management.Automation.Language) -> $ast.FindAll({ $args[0] -is [CommandAst] }, $true) -> Start-Transcript -Path, Out-File -FilePath, Add-Content / Set-Content -Path, en > / >> (FileRedirectionAst)
 -- welke AST: ParseFile leest het bestand van schijf (kan intussen gewijzigd zijn); de AST uit het geheugen van het draaiende script (callstack-frame .InvocationInfo.MyCommand.ScriptBlock.Ast, route 2 in ~ M1) is wat echt draait -> kiezen en in de spec zetten
 -- alleen letterlijke paden zijn zeker (StringConstantExpressionAst); paden met variabelen ($PSScriptRoot, $env:...) markeren als 'onzeker' in plaats van te raden; alle fixtures gebruiken $Sandbox, dus de parser moet dit geval aankunnen
--- Get-TraceLog: bestand ophalen via de bestaande sessie (Copy-Item -FromSession of Get-Content -Tail), parallel over servers
+-- logs aan de prompt ook voor servers, bv. logs vm01 Watch-DiskSpace 5; Get-TraceLog kan het al via de pipeline
 -- unittests op tests/fixtures/ (Watch-DiskSpace: Start-Transcript, Invoke-LogRotation: Add-Content en Out-File, Watch-Process: >>)
 -- docs: Parser.ParseFile en Parser.ParseInput, Ast.FindAll, CommandAst.GetCommandName, CommandParameterAst, FileRedirectionAst (System.Management.Automation.Language op learn.microsoft.com/dotnet/api), about_Using (using namespace), about_Redirection, Start-Transcript, Copy-Item -FromSession
 
@@ -90,9 +80,12 @@ archived/fleet.example.yml:18: "TODO: schrijf een parser hiervoor" -> Import-Tra
 ~ M3 crashrapport (niveau 1), write-ahead log, opnieuw verbinden
 
 
--- af als: een script dat via de wrapper crasht geeft een rapport met regel, variabelen, callstack en $Error, zonder PSCredential; verbinding verbreken en herstellen verliest geen records en dubbelt er geen
--- spike eerst: wrapper die het script in een eigen runspace draait met $ErrorActionPreference = 'Break', zich abonneert op Debugger.DebuggerStop en in de stop Get-Variable / Get-PSCallStack / $Error uitvoert (Debugger.ProcessCommand), daarna het script laat stoppen; zonder interactieve host is dit nog niet aangetoond (docs/architectuur.md:56); doelwit: tests/fixtures/Invoke-Crash.ps1
--- spanning met het voorstel: "op de server niets geïnstalleerd" maar de wrapper en het log moeten op de server staan -> wrapper bij elke run via Copy-Item -ToSession neerzetten, of uitleggen dat het alleen een script is en geen agent; in docs/architectuur.md vastleggen
+-- af als: een script dat crasht terwijl Watch-TraceCrash erop staat geeft een rapport met regel, variabelen, callstack en $Error, zonder PSCredential; verbinding verbreken en herstellen verliest geen records en dubbelt er geen
+x spike: breakpoint op $StackTrace (Write) geeft bij een crash callstack en variabelen, ook op een al draaiend script na loskoppelen; Invoke-Crash: regel 12, $teller = 5 (docs/architectuur.md, Crashrapport)
+-- 1. spec docs/specs/crashrapport.md, zie het schema hieronder
+-- 2. source/Remote/Save-Crash.ps1: de actie; variabelen via Get-Variable -Scope N, elke treffer bewaren
+-- 3. Watch-TraceCrash: attachen, breakpoint zetten, loskoppelen; eerst lokaal op Invoke-Crash.ps1, dan op de VMs
+-- 4. Get-TraceCrash: bestand ophalen, diepste treffer kiezen, fouten die het script zelf opving overslaan
 -- crashrapport-schema in docs/specs/crashrapport.md: server, script, pid, tijd, regel, kolom, fout, $Error, callstack, variabelen per scope tot een instelbare diepte (ConvertTo-Json -Depth), schema-versie, de scripttekst uit de AST in het geheugen ($ast.Extent.Text) zodat de regel blijft kloppen
 -- maskeren: SecureString en PSCredential nooit in het rapport, ook niet genest in een hashtable of object; test met tests/fixtures/Sync-Users.ps1 en een PSCredential diep in een object
 -- rapporten: één JSON-bestand per crash in reports/<server>/, bestandsrechten 600, instelbare bewaartermijn (SWOT T4)
@@ -101,7 +94,7 @@ archived/fleet.example.yml:18: "TODO: schrijf een parser hiervoor" -> Import-Tra
 -- opnieuw verbinden: wachttijd verdubbelt per poging tot een instelbaar maximum, dan verder lezen vanaf de laatst bevestigde offset; geen verlies, geen dubbels
 -- het log is vol (SWOT W5, nog open): kiezen en in de spec zetten; richting: oudste tracepoint-records laten vallen en het gat in het rapport melden, crashrapporten nooit weggooien
 -- veerkrachttest: tijdens het ophalen de VM-netwerkverbinding verbreken (QEMU monitor: set_link of de VM pauzeren), herstellen, records tellen
--- trace_debug: false -> de wrapper weigert; -WhatIf / -Confirm via SupportsShouldProcess (twee sloten per ingreep, SWOT T1)
+-- trace_debug: false -> Watch-TraceCrash weigert; -WhatIf / -Confirm via SupportsShouldProcess (twee sloten per ingreep, SWOT T1)
 -- docs: about_Preference_Variables ($ErrorActionPreference Break), about_Debuggers, Debugger-klasse (DebuggerStop, ProcessCommand; learn.microsoft.com/dotnet/api/system.management.automation.debugger), DebuggerStopEventArgs, Get-PSCallStack, about_Automatic_Variables ($Error), ErrorRecord + InvocationInfo (ScriptLineNumber), about_Scopes, ConvertTo-Json (-Depth), jsonlines.org, PostgreSQL WAL intro / asynchronous commit / WAL internals (bronnen in het voorstel), about_Functions_CmdletBindingAttribute (SupportsShouldProcess), Copy-Item -ToSession
 
 
@@ -109,6 +102,7 @@ archived/fleet.example.yml:18: "TODO: schrijf een parser hiervoor" -> Import-Tra
 
 
 -- af als: een tracepoint op een al draaiend script toont het verloop van een variabele, met gemeten vertraging; na een wegvallende verbinding is de tracepoint binnen de lease-duur weg
+-- een script kan andere bestanden importeren: die na het parsen van het hoofdbestand ook ophalen, zodat breakpoints daar ook kunnen (TraceTarget.ImportedScripts)
 -- archived/poc/attach/debug.ps1 ombouwen tot Connect-TraceTarget (attach via NamedPipeConnectionInfo, runspace 1) en Set-TraceTracepoint / Remove-TraceTracepoint (Debugger.SetVariableBreakpoint / SetLineBreakpoint / RemoveBreakpoint), werkend via de pipeline vanuit Find-TraceScript
 archived/poc/attach/debug.ps1:16: het scriptpad '/opt/hello.ps1' en runspace -Id 1 staan vast -> pad uit discovery (route 2 geeft het absolute pad), en nagaan of runspace 1 altijd de scriptrunspace is (scripts met eigen runspaces of ForEach-Object -Parallel)
 archived/poc/attach/debug.ps1:28: Start-Sleep $Seconds en dan pas alles ophalen -> records doorlopend uit de wachtrij halen (TryDequeue in een lus) en via de writer naar het log (M3) schrijven
@@ -117,7 +111,6 @@ archived/poc/attach/debug.ps1:17: de wachtrij heet 'tp' en wordt bij elke attach
 -- SetLineBreakpoint met een pad dat niet exact overeenkomt (relatief, andere symlink) vuurt nooit en geeft geen fout -> altijd het absolute pad uit de callstack van het doel
 -- lease (spike): de beheermachine zet een heartbeat-tijd in AppDomain-data, de actie van de tracepoint kijkt die na en verwijdert de breakpoint zelf als ze ouder is dan de lease-duur; nagaan of een actie zijn eigen breakpoint kan verwijderen (Get-PSBreakpoint / Remove-PSBreakpoint in de doelrunspace)
 -- wachtrij met maximale grootte, zodat een vergeten tracepoint het geheugen niet laat groeien (SWOT T3)
--- crashrapport via attach (niveau 1 op een al draaiend proces) is nog niet aangetoond: lukt het niet, dan wordt alleen dat deel een extra (voorstel: MVP)
 -- interactief (Enter-PSHostProcess + Debug-Runspace -Id 1, of Set-PSBreakpoint -Runspace in een console-host) nog niet getest in een echte terminal: noteren of -Runspace daar wel werkt
 -- performancetest: vertraging van Invoke-Mule met en zonder tracepoint (tijd per lus-iteratie)
 -- veerkrachttest: verbinding verbreken -> na de lease-duur staan er geen breakpoints meer (Get-PSBreakpoint via een nieuwe attach)
