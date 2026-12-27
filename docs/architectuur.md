@@ -24,7 +24,7 @@ Alle logica zit in de module op de beheermachine. Op een server zijn alleen
 | Niveau | Hoe | Grijpt in? |
 |---|---|---|
 | 0: logs | De parser zoekt in het script waar het naartoe logt (`Start-Transcript`, `Out-File`, `Add-Content`); die bestanden worden via SSH opgehaald | Nee |
-| 1: wrapper | Het script start via een wrapper met `$ErrorActionPreference = 'Break'` | Alleen bij een fout |
+| 1: crashrapport | Breakpoint op `$StackTrace`: legt bij een fout de callstack en variabelen vast | Alleen bij een fout |
 | 2: tracepoints | Breakpoint met een actie zonder `break`: legt een waarde vast, het script loopt door | Licht |
 | 3: attach | Aanhaken aan een al draaiend `pwsh`-proces en daar niveau 1 en 2 toepassen | Ja |
 
@@ -85,13 +85,53 @@ een commando uit in de gestopte runspace. Dat is nog niet getest.
 ### Nog niet aangetoond
 
 - Echt stoppen, rondkijken en hervatten (`DebuggerStop`-event, `Debug-Runspace`).
-- Een crashrapport bij een fout in een al draaiend script.
+- Een crashrapport over SSH (lokaal werkt het, zie hieronder).
+
+## Crashrapport (niveau 1)
+
+PowerShell schrijft bij een fout naar de variabele `$StackTrace`, vóór het script wordt afgebroken.
+Een breakpoint daarop vuurt dus terwijl de variabelen van het script nog bestaan.
+
+1. `Watch-TraceCrash` haakt aan en zet `SetVariableBreakpoint('StackTrace', 'Write', $action, $null)`.
+2. Trace koppelt los. Het script loopt door en de breakpoint blijft staan.
+3. Bij een fout schrijft de actie (`source/Remote/Save-Crash.ps1`) regel, callstack en variabelen
+   naar een JSON-bestand op de server. Een verbroken verbinding maakt dus niet uit.
+4. `Get-TraceCrash` haalt het bestand op en toont de crash.
+
+Lokaal getest (27 dec): `Invoke-Crash.ps1` gaf regel 12 en `$teller = 5`, ook nadat Trace was
+losgekoppeld. Een crash in een functie gaf de variabelen per scope. Stap 4 bestaat nog niet.
+
+- **Geen wrapper:** het script hoeft niet anders gestart te worden. `$ErrorActionPreference = 'Break'`
+  valt af: de test bleef hangen, en een script dat zelf `'Stop'` zet, overschrijft de instelling.
+- **Variabelen** lezen met `Get-Variable -Scope N`. `GetFrameVariables()` gaf in de actie niets terug.
+- **Meerdere treffers per crash:** de breakpoint vuurt opnieuw in elke bovenliggende functie. De diepste telt.
+- **Fouten die het script zelf opvangt** (`try/catch`) vuren ook. Bewaar elke treffer en bepaal
+  achteraf welke het script beëindigde.
+- **Maskeren:** `PSCredential` en `SecureString` nooit wegschrijven, ook niet genest in een object.
+  Wachtwoorden als gewone tekst herkent dit niet.
+- **Geen rapport** als het proces van buitenaf gestopt wordt (`kill -9`, geheugen op).
+
+## Tests en CI
+
+| Suite | Wat |
+|---|---|
+| `unit` | losse functies, zoals inventarissen lezen |
+| `fuzz` | gegenereerde poorten, geldig en ongeldig |
+| `mutation` | verandert regels in een kopie van de module; een unittest moet dan falen |
+| `integration` | echte processen en named pipes, zonder SSH-server |
+
+`./build.ps1 test` draait de eerste drie, net als CI. De testvloot (`tests/fleet/`) is voor handmatige tests over SSH.
+
+`git push valencia HEAD` start CI: Valencia draait `.ci.sh` in een sandbox zonder netwerk. Resultaat via
+`fal ci status`, `fal ci logs` of [het dashboard](https://ci.nsrddyn.com). De runner heeft het commando
+`trace-ci` nodig: bouw `ci.nix` op een Nix-host met hetzelfde platform, en opnieuw als de vastgezette
+dependencies veranderen. Lokaal: `nix-build ci.nix && ./result/bin/trace-ci`.
 
 ## Uitvoer
 
 | Wat | Formaat | Waar |
 |---|---|---|
-| Crashrapport | JSON, één bestand per crash | Beheermachine, één map per server |
+| Crashrapport | JSON, één bestand per crash | Eerst op de server, daarna op de beheermachine, één map per server |
 | Tracepoint-records | JSON Lines, één record per regel | Beheermachine, één bestand per sessie |
 
 Het wegschrijven zit in één functie, zodat een ander formaat (bijvoorbeeld binair) één functie vervangt.
