@@ -54,6 +54,15 @@ BeforeAll {
             }
         }
     } while ($missing -and (Get-Date) -lt $deadline)
+
+    # Let the fixture create its transcript before Pester snapshots TestDrive
+    # for the first Describe block and cleans up files created inside it.
+    $script:transcript = Join-Path $env:TRACE_SANDBOX 'logs/diskspace.log'
+    $deadline = (Get-Date).AddSeconds(15)
+    while (-not (Select-String -LiteralPath $transcript -Pattern 'vrij' -Quiet -ErrorAction Ignore)) {
+        if ((Get-Date) -gt $deadline) { throw "No fixture output in $transcript" }
+        Start-Sleep -Milliseconds 200
+    }
 }
 
 AfterAll {
@@ -63,6 +72,29 @@ AfterAll {
 }
 
 Describe 'Get-TraceTarget' {
+    It 'keeps spaces in the script path and excludes arguments after it' {
+        $path = Join-Path $TestDrive 'worker with spaces.ps1'
+        Set-Content -LiteralPath $path -Value 'Start-Sleep -Seconds 30'
+        $info = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
+        foreach ($arg in '-NoProfile', '-File', $path, 'extra') {
+            $info.ArgumentList.Add($arg)
+        }
+        $worker = [System.Diagnostics.Process]::Start($info)
+        try {
+            $deadline = (Get-Date).AddSeconds(10)
+            do {
+                Start-Sleep -Milliseconds 100
+                $target = Get-TraceTarget | Where-Object Id -eq $worker.Id
+            } until ($target -or $worker.HasExited -or (Get-Date) -gt $deadline)
+            $target.Path | Should -Be $path
+            $target.Script | Should -Be 'worker with spaces'
+        }
+        finally {
+            if (-not $worker.HasExited) { $worker.Kill() }
+            $worker.Dispose()
+        }
+    }
+
     It 'vindt <Name> met het juiste pad' -TestCases $fixtures {
         $id = $ids[$Name]
         $target = $targets[$id]
@@ -85,17 +117,20 @@ Describe 'Get-TraceTarget' {
 }
 
 Describe 'Get-TraceLog' {
+    It 'can read a fixture by PID from the prompt after a usage error' {
+        $client = Join-Path $PSScriptRoot '../../run.ps1'
+        $commands = 'logs', "logs $($ids['Watch-DiskSpace']) 5", 'exit'
+        $output = $commands | & (Get-Process -Id $PID).Path -NoProfile -File $client | Out-String
+        $LASTEXITCODE | Should -Be 0
+        $output | Should -Match 'Usage: logs'
+        $output | Should -Match 'vrij'
+    }
+
     It 'reads the running transcript without attaching to the script' {
-        $file = Join-Path $env:TRACE_SANDBOX 'logs/diskspace.log'
-        $deadline = (Get-Date).AddSeconds(15)
-        while (-not (Select-String -LiteralPath $file -Pattern 'vrij' -Quiet -ErrorAction Ignore) -and
-               (Get-Date) -lt $deadline) {
-            Start-Sleep -Milliseconds 200
-        }
         $target = $targets[$ids['Watch-DiskSpace']]
         $lines = @($target | Get-TraceLog -Tail 10)
         $lines.Count | Should -BeLessOrEqual 10
-        $lines[-1].Path | Should -Be $file
+        $lines[-1].Path | Should -Be $transcript
         $lines[-1].Id | Should -Be $target.Id
         $lines.Line -join ' ' | Should -Match 'vrij'
     }
@@ -156,5 +191,27 @@ Describe 'Find-TraceScript' {
         Set-Content "$TestDrive/closed.txt" 'vm01'
         $server = Import-TraceServer "$TestDrive/closed.txt"
         { $server | Find-TraceScript -ErrorAction Stop } | Should -Throw '*vm01*'
+    }
+}
+
+Describe 'Local debugger connection' {
+    AfterEach { Disconnect-TraceTarget }
+
+    It 'offers each matching script name once during tab completion' {
+        $line = 'Connect-TraceTarget -Target Invoke-Mu'
+        $suggestions = (TabExpansion2 $line $line.Length).CompletionMatches
+        @($suggestions | Where-Object CompletionText -eq 'Invoke-Mule').Count | Should -Be 1
+        $suggestions.CompletionText | Should -Not -Contain 'Watch-DiskSpace'
+    }
+
+    It 'attaches silently, reads the script stack and leaves the target running' {
+        $id = $ids['Invoke-Mule']
+        $output = @(Connect-TraceTarget -Id $id)
+        $output | Should -BeNullOrEmpty
+        $frames = @(Get-TraceCallStack -Id $id)
+        $frames.ScriptName | Should -Contain $targets[$id].Path
+        Disconnect-TraceTarget
+        { Get-TraceCallStack } | Should -Throw '*Attach*first*'
+        (Get-Process -Id $id).HasExited | Should -BeFalse
     }
 }
