@@ -18,6 +18,6 @@ Each record needs a unique Name or HostName. Either defaults to the other. Port 
 | Text (.txt) | One hostname or IP address per line. Blank lines and # comments are ignored. |
 | Env (.env) | `NAME=vm01` and `PORT=2222` on separate lines. For multiple records use SERVER_1_NAME, SERVER_1_PORT, SERVER_2_NAME, etc. |
 
-YAML requires powershell-yaml. TOML uses Python 3.11+ from the development shell. YAML and INI read Ansible hosts, nested children and group vars. Host variables override group defaults. Use ansible_host, ansible_port, ansible_user, ansible_ssh_private_key_file and trace_debug. INI supports literal hosts and key=value variables.
+YAML requires powershell-yaml. TOML supports [[servers]] records with single-line quoted strings, integers, booleans and comments. YAML and INI read Ansible hosts, nested children and group vars. Host variables override group defaults. Use ansible_host, ansible_port, ansible_user, ansible_ssh_private_key_file and trace_debug. INI supports literal hosts and key=value variables.
 
 SSH config lists literal aliases and applies matching Host patterns in order, taking the first value per field. Include and Match are unsupported. HCL accepts only static server blocks with quoted strings, integers and booleans. Terraform resource evaluation, shell expansion and dynamic inventory scripts are outside this importer.

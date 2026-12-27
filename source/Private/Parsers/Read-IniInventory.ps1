@@ -1,46 +1,82 @@
-function Read-IniInventory {
+function Read-IniInventory
+{
     param($Path)
-    $all = @{ children=@{} }
-    $groups = @{ all=$all }
+
+    $all = @{ children = @{} }
+    $groups = @{ all = $all }
     $group = $all
     $section = 'hosts'
-    $links = @{}
-    foreach ($line in Get-Content -LiteralPath $Path) {
+    $childNames = @{}
+
+    foreach ($line in Get-Content -LiteralPath $Path)
+    {
         $line = ($line -replace '(^|\s)[#;].*$', '').Trim()
         if (-not $line) { continue }
-        if ($line -match '^\[([^:\]]+)(?::(vars|children))?\]$') {
-            $name = $Matches[1]
-            $section = $Matches[2] ?? 'hosts'
-            if (-not $groups[$name]) { $groups[$name] = @{} }
+
+        # [web], [web:vars] or [web:children]
+        if ($line.StartsWith('[') -and $line.EndsWith(']'))
+        {
+            $header = $line.Substring(1, $line.Length - 2).Split(':')
+            $name = $header[0]
+            $section = 'hosts'
+            if ($header.Length -gt 1) { $section = $header[1] }
+            if (-not $name -or $header.Length -gt 2 -or $section -notin 'hosts','vars','children')
+            {
+                throw "Invalid group header $line"
+            }
+
+            if (-not $groups.ContainsKey($name)) { $groups[$name] = @{} }
             $group = $groups[$name]
-        } elseif ($section -eq 'children') {
-            if (-not $group.children) { $group.children = @{} }
+            continue
+        }
+
+        if (-not $group.ContainsKey($section)) { $group[$section] = @{} }
+
+        if ($section -eq 'children')
+        {
             $group.children[$line] = $null
-            $links[$line] = $true
-        } elseif ($section -eq 'vars') {
-            if ($line -notmatch '^([\w.-]+)\s*=\s*(.*)$') { throw 'Invalid group variable' }
-            if (-not $group.vars) { $group.vars = @{} }
-            $group.vars[$Matches[1]] = $Matches[2].Trim('"', "'")
-        } else {
-            $alias, $values = $line -split '\s+(?=[\w.-]+=)'
+            $childNames[$line] = $true
+        }
+        elseif ($section -eq 'vars')
+        {
+            $pair = $line.Split('=', 2, 'TrimEntries')
+            if ($pair.Length -ne 2 -or -not $pair[0]) { throw 'Invalid group variable' }
+            $group.vars[$pair[0]] = $pair[1].Trim('"', "'")
+        }
+        else
+        {
+            # Split only before another key=value so values can contain spaces.
+            $parts = $line -split '\s+(?=[\w.-]+=)'
+            $alias = $parts[0]
             if ($alias -match '\s') { throw 'Invalid INI host' }
-            if (-not $group.hosts) { $group.hosts = @{} }
+
             $fields = @{}
-            foreach ($pair in $values) {
-                $key, $value = $pair -split '=', 2
-                $fields[$key] = $value.Trim('"', "'")
+            for ($index = 1; $index -lt $parts.Length; $index++)
+            {
+                $pair = $parts[$index].Split('=', 2)
+                $fields[$pair[0]] = $pair[1].Trim('"', "'")
             }
             $group.hosts[$alias] = $fields
         }
     }
 
-    foreach ($name in $groups.Keys) {
-        if ($name -ne 'all' -and -not $links[$name]) { $all.children[$name] = $groups[$name] }
-        if (-not $groups[$name].children) { continue }
-        foreach ($child in @($groups[$name].children.Keys)) {
-            if (-not $groups[$child]) { throw "Unknown child group $child" }
-            $groups[$name].children[$child] = $groups[$child]
+    # Resolve references after reading the file so groups can appear in any order.
+    foreach ($name in $groups.Keys)
+    {
+        $group = $groups[$name]
+        if ($name -ne 'all' -and -not $childNames.ContainsKey($name))
+        {
+            $all.children[$name] = $group
+        }
+
+        if (-not $group.children) { continue }
+        $children = @($group.children.Keys)
+        foreach ($child in $children)
+        {
+            if (-not $groups.ContainsKey($child)) { throw "Unknown child group $child" }
+            $group.children[$child] = $groups[$child]
         }
     }
+
     ConvertFrom-AnsibleGroup $all
 }

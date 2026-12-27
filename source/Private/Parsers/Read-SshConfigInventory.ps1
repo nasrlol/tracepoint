@@ -1,37 +1,87 @@
-function Read-SshConfigInventory {
+using namespace System.Collections.Generic
+
+function Read-SshConfigInventory
+{
     param($Path)
-    $fields = @{ HostName='HostName'; User='UserName'; Port='Port'; IdentityFile='KeyFilePath' }
+
+    $fields = @{
+        HostName     = 'HostName'
+        User         = 'UserName'
+        Port         = 'Port'
+        IdentityFile = 'KeyFilePath'
+    }
     $patterns = @('*')
     $names = [ordered]@{}
-    $rules = foreach ($line in Get-Content -LiteralPath $Path) {
-        if ($line -notmatch '^\s*(\w+)(?:\s*=\s*|\s+)(.+?)\s*$') { continue }
-        $key = $Matches[1]
-        $value = ($Matches[2] -replace '\s+#.*$', '').Trim('"')
-        if ($key -in 'Match','Include') { throw "Unsupported SSH directive $key" }
-        if ($key -eq 'Host') {
-            $patterns = $value -split '\s+'
-            foreach ($alias in $patterns) {
-                if ($alias -notmatch '[!*?]') { $names[$alias] = $true }
+    $rules = [List[object]]::new()
+
+    # Collect rules first. A wildcard can apply to hosts declared later.
+    foreach ($line in Get-Content -LiteralPath $Path)
+    {
+        $line = ($line -replace '\s+#.*$', '').Trim()
+        if (-not $line -or $line.StartsWith('#')) { continue }
+
+        $parts = $line.Split([char[]]" `t=", 2)
+        if ($parts.Length -lt 2) { continue }
+
+        $key = $parts[0]
+        $value = $parts[1].TrimStart(' ', "`t", '=').Trim('"')
+        if ($key -eq 'Match' -or $key -eq 'Include')
+        {
+            throw "Unsupported SSH directive $key"
+        }
+
+        if ($key -eq 'Host')
+        {
+            $patterns = $value.Split([char[]]" `t", [StringSplitOptions]::RemoveEmptyEntries)
+            foreach ($alias in $patterns)
+            {
+                if ($alias.IndexOfAny([char[]]'!*?') -lt 0)
+                {
+                    $names[$alias] = $true
+                }
             }
-        } elseif ($fields[$key]) {
-            @{ Patterns=$patterns; Field=$fields[$key]; Value=$value }
+        }
+        elseif ($fields.ContainsKey($key))
+        {
+            $rules.Add(@{
+                Patterns = $patterns
+                Field = $fields[$key]
+                Value = $value
+            })
         }
     }
 
-    # SSH uses the first matching setting, including defaults from Host *.
-    foreach ($alias in $names.Keys) {
-        $record = @{ Name=$alias }
-        foreach ($rule in $rules) {
+    foreach ($alias in $names.Keys)
+    {
+        $record = @{ Name = $alias }
+        foreach ($rule in $rules)
+        {
+            # SSH keeps the first matching value for each field.
             if ($record.ContainsKey($rule.Field)) { continue }
-            $applies = $false
-            foreach ($pattern in $rule.Patterns) {
-                if ($alias -like $pattern.TrimStart('!')) {
-                    if ($pattern.StartsWith('!')) { $applies = $false; break }
-                    $applies = $true
-                }
+            if (Test-SshHostPattern $alias $rule.Patterns)
+            {
+                $record[$rule.Field] = $rule.Value
             }
-            if ($applies) { $record[$rule.Field] = $rule.Value }
         }
         $record
     }
+}
+
+function Test-SshHostPattern
+{
+    param($Name, $Patterns)
+
+    $matched = $false
+    foreach ($pattern in $Patterns)
+    {
+        if ($pattern.StartsWith('!'))
+        {
+            if ($Name -like $pattern.Substring(1)) { return $false }
+        }
+        elseif ($Name -like $pattern)
+        {
+            $matched = $true
+        }
+    }
+    return $matched
 }

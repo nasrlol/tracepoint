@@ -92,72 +92,7 @@ class TraceServer
 # TODO: global variable that tracks the server states
 
 
-function Import-TraceServer
-{
-    <#
-    .EXAMPLE
-    Import-TraceServer ./fleet.yml | Connect-TraceServer
-    .EXAMPLE
-    Import-TraceServer ./my-config -Format SSHConfig
-    #>
-    param(
-        [Parameter(Mandatory)] [string]$Path,
-        # NOTE: restrictr parameters to these values
-        [ValidateSet('Yaml','Ini','SSHConfig','Json','Csv','Psd1','Hcl','Toml','Xml','Text','Env')]
-        [string]$Format = (Get-FileFormat $Path)
-    )
-
-    $ErrorActionPreference = 'Stop'
-    $file = (Resolve-Path -LiteralPath $Path).ProviderPath
-    $dir = Split-Path $file
-    if ($Format -eq 'SSHConfig') { $dir = $HOME }
-
-    $rows = & "Read-${Format}Inventory" $file
-    if (-not $rows) { throw "${file}: empty inventory" }
-
-    # Check the whole file before we pipe anything into Connect-TraceServer.
-    $servers = [ordered]@{}
-    foreach ($row in $rows)
-    {
-        $name = [string]($row.Name ?? $row.HostName)
-        $hostname = $row.HostName ?? $name
-        $port = $row.Port ?? 22
-        $debugValue = $row.Debug ?? $false
-
-        if ($name -notmatch '^\S+$' -or $hostname -notmatch '^\S+$')
-        {
-            throw "${file}: missing or invalid server name"
-        }
-        if ($servers.Contains($name)) { throw "${file}: duplicate server $name" }
-        if ($port -notmatch '^\d{1,5}$' -or -not ($port -as [uint16]))
-        {
-            throw "${file}: invalid port for $name"
-        }
-
-        # In a CSV even "false" is a non-empty string, so [bool]"false" gives us true.
-        if ($Format -in 'Csv','Ini','Env','Xml') { $debugValue = [bool]::Parse($debugValue) }
-        if ($debugValue -isnot [bool]) { throw "${file}: invalid Debug for $name" }
-
-        $key = $row.KeyFilePath
-        if ($key)
-        {
-            if ($key.StartsWith('~/')) { $key = Join-Path $HOME $key.Substring(2) }
-            $key = [IO.Path]::GetFullPath($key, $dir)
-        }
-
-        $servers[$name] = [TraceServer]@{
-            Name        = $name
-            HostName    = $hostname
-            Port        = $port
-            Debug       = $debugValue
-            UserName    = $row.UserName
-            KeyFilePath = $key
-        }
-    }
-
-    $servers.Values
-}
-
+. "$PSScriptRoot/Import-TraceServer.ps1"
 function Connect-TraceServer
 {
     param([Parameter(Mandatory, ValueFromPipeline)] [TraceServer]$Server)

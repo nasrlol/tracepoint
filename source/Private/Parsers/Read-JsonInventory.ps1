@@ -1,6 +1,9 @@
-function Read-JsonInventory {
+function Read-JsonInventory
+{
     param($Path)
-    $data = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+
+    $json = Get-Content -LiteralPath $Path -Raw
+    $data = ConvertFrom-Json -InputObject $json
     if ($data.servers) { return $data.servers }
-    $data
+    return $data
 }

@@ -1,13 +1,29 @@
-function Get-FileFormat {
+function Get-FileFormat
+{
     param($Path)
+
     $name = [IO.Path]::GetFileName($Path)
-    if ($name -in 'config','ssh_config') { return 'SSHConfig' }
-    $formats = @{
-        '.yaml'='Yaml'; '.yml'='Yaml'; '.ini'='Ini'; '.sshconfig'='SSHConfig'
-        '.json'='Json'; '.csv'='Csv'; '.psd1'='Psd1'; '.tf'='Hcl'; '.hcl'='Hcl'
-        '.toml'='Toml'; '.xml'='Xml'; '.txt'='Text'; '.env'='Env'
+    if ($name -eq 'config' -or $name -eq 'ssh_config')
+    {
+        return 'SSHConfig'
     }
-    $format = $formats[[IO.Path]::GetExtension($Path)]
-    if (-not $format) { throw "Unknown inventory format for $name. Specify -Format." }
-    $format
+
+    $extension = [IO.Path]::GetExtension($Path)
+    switch ($extension)
+    {
+        '.yaml'      { return 'Yaml' }
+        '.yml'       { return 'Yaml' }
+        '.ini'       { return 'Ini' }
+        '.sshconfig' { return 'SSHConfig' }
+        '.json'      { return 'Json' }
+        '.csv'       { return 'Csv' }
+        '.psd1'      { return 'Psd1' }
+        '.tf'        { return 'Hcl' }
+        '.hcl'       { return 'Hcl' }
+        '.toml'      { return 'Toml' }
+        '.xml'       { return 'Xml' }
+        '.txt'       { return 'Text' }
+        '.env'       { return 'Env' }
+        default      { throw "Unknown inventory format for $name. Specify -Format." }
+    }
 }

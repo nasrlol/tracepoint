@@ -3,6 +3,11 @@ BeforeAll {
 }
 
 Describe 'Import-TraceServer' {
+    It 'accepts port <Port>' -ForEach @(@{Port=1}, @{Port=65535}) {
+        Set-Content "$TestDrive/port.json" ('{"Name":"vm","Port":' + $Port + '}')
+        (Import-TraceServer "$TestDrive/port.json").Port | Should -Be $Port
+    }
+
     It 'reads <File> as a TraceServer' -ForEach @(
         @{File='lab.yml'; Data='all: {vars: {ansible_port: 2222}, children: {lab: {hosts: {vm01: {ansible_host: localhost}}}}}'}
         @{File='lab.ini'; Data="[lab:children]`nweb`n[lab:vars]`nansible_port=2222`n[web]`nvm01 ansible_host=localhost"}

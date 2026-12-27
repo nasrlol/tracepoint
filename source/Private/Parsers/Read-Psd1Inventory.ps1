@@ -1,4 +1,7 @@
-function Read-Psd1Inventory {
+function Read-Psd1Inventory
+{
     param($Path)
-    (Import-PowerShellDataFile -LiteralPath $Path).Servers
+
+    $inventory = Import-PowerShellDataFile -LiteralPath $Path
+    return $inventory.Servers
 }
