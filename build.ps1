@@ -1,55 +1,72 @@
 #!/usr/bin/env pwsh
 # Een ingang voor lokaal, CI en Emacs.
 #
-#   ./build.ps1               alles: lint
-#   ./build.ps1 lint          PSScriptAnalyzer op source/, tests/ en build.ps1
+#   ./build.ps1               lint
+#   ./build.ps1 test          unit, fuzz, mutation
+#   ./build.ps1 all           lint + test
+#   ./build.ps1 lint          PSScriptAnalyzer op source/, tests/, run.ps1 en build.ps1
 #
-# Scripts om aan te attachen: ./tests/Start-Fixtures.ps1 en ./tests/Stop-Fixtures.ps1
+# Fixtures starten en stoppen: gebruik start en stop in ./run.ps1
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'lint')]
-    [string[]]$Task = 'all'
+    [ValidateSet('all', 'lint', 'test')]
+    [string[]]$Task = 'lint'
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-$Task = $Task | ForEach-Object {
-    switch ($_) {
-        'all' { 'lint' }
-        default { $_ }
-    }
-} | Select-Object -Unique
 
-function Invoke-Lint {
-    # PSScriptAnalyzer zit in PowerShell Editor Services (shell.nix); anders uit de Gallery.
-    if ($env:PSES_BUNDLE_PATH) { Import-Module (Join-Path $env:PSES_BUNDLE_PATH 'PSScriptAnalyzer') }
-    else { Import-Module PSScriptAnalyzer }
+if ('all' -in $Task -or 'lint' -in $Task)
+{
+    Write-Output '== lint'
+    # Existing Emacs sessions can have the Nix bundle path without its PSModulePath entry.
+    $analyzer = if ($env:PSES_BUNDLE_PATH) {
+        Join-Path $env:PSES_BUNDLE_PATH 'PSScriptAnalyzer'
+    } else {
+        'PSScriptAnalyzer'
+    }
+    Import-Module $analyzer
     $severity = 'Warning', 'Error', 'ParseError'
+    # Emacs creates .# lock files while a buffer has unsaved changes.
+    $scripts = @{
+        File = $true
+        Recurse = $true
+        Force = $true
+        Include = '*.ps1', '*.psm1', '*.psd1'
+        Exclude = '.#*'
+    }
     $findings = @(
-        Invoke-ScriptAnalyzer -Path source -Recurse -Severity $severity
-        Invoke-ScriptAnalyzer -Path build.ps1 -Severity $severity
+        Get-ChildItem -Path source @scripts | Invoke-ScriptAnalyzer -Severity $severity
+        Get-Item build.ps1, run.ps1 | Invoke-ScriptAnalyzer -Severity $severity
         # Fixtures: variabelen die alleen bestaan om ze vanuit de debugger te bekijken, ziet de analyzer als ongebruikt.
-        Invoke-ScriptAnalyzer -Path tests -Recurse -Severity $severity -ExcludeRule PSUseDeclaredVarsMoreThanAssignments
+        Get-ChildItem -Path tests @scripts |
+            Invoke-ScriptAnalyzer -Severity $severity -ExcludeRule PSUseDeclaredVarsMoreThanAssignments
     )
-    if ($findings) {
-        $findings | Format-Table RuleName, Severity, ScriptName, Line, Message -AutoSize -Wrap | Out-String | Write-Output
+    if ($findings.Count -gt 0)
+    {
+        # path:line:col: severity: message, so Emacs compilation-mode can jump to it.
+        $findings | ForEach-Object {
+            $kind = if ($_.Severity -eq 'Warning') { 'warning' } else { 'error' }
+            '{0}:{1}:{2}: {3}: {4} [{5}]' -f $_.ScriptPath, ($_.Line ?? 1), ($_.Column ?? 1), $kind, $_.Message, $_.RuleName
+        }
+        Write-Error "lint: $($findings.Count) bevinding(en)" -ErrorAction Continue
+        exit 1
     }
-    "lint: $(@($findings).Count) bevinding(en)"
-    @($findings).Count -eq 0
+    'lint: 0 bevinding(en)'
+    'alles geslaagd: lint'
 }
 
-# Elke taak geeft eerst zijn uitvoer en als laatste $true of $false.
-$failed = [System.Collections.Generic.List[string]]::new()
-foreach ($t in $Task) {
-    "== $t"
-    $out = switch ($t) {
-        'lint' { Invoke-Lint }
+if ('all' -in $Task -or 'test' -in $Task)
+{
+    Import-Module Pester -MinimumVersion 5.0
+    foreach ($suite in 'unit', 'fuzz')
+    {
+        Write-Output "== $suite"
+        $result = Invoke-Pester -Path "$PSScriptRoot/tests/$suite" -PassThru
+        if ($result.Result -ne 'Passed' -or $result.PassedCount -eq 0)
+        {
+            throw "$suite tests failed or no tests ran"
+        }
     }
-    $out | Select-Object -SkipLast 1
-    if (-not ($out | Select-Object -Last 1)) { $failed.Add($t) }
+    Write-Output '== mutation'
+    & "$PSScriptRoot/tests/mutation/Invoke-MutationTests.ps1"
 }
-
-if ($failed) {
-    Write-Error "mislukt: $($failed -join ', ')" -ErrorAction Continue
-    exit 1
-}
-"alles geslaagd: $($Task -join ', ')"

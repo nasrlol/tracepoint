@@ -12,4 +12,5 @@ tests/fleet/key
 tests/fleet/key.pub
 .direnv/
 .modules/
+/result
 tests/sandbox/
