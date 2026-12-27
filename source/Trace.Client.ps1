@@ -5,19 +5,34 @@ function Enter-TraceRepl
     $ErrorActionPreference = 'Stop'
     $tests = Join-Path $PSScriptRoot '../tests'
     $started = $false
-    $help = @'
-start [script]   Start test fixtures
-list             List running scripts
-logs <pid|name> [tail]   Show recent transcript lines (default 20)
-stop             Stop test fixtures
-servers [path]   Read an inventory (default tests/fleet/server.yml)
-attach <pid>     Attach to a script (experimental)
-attach <name>    Attach by name (Tab to complete)
-bt [pid]         Show the attached script's call stack
-detach           Close the connection
-help             Show commands
-q or exit        Quit
-'@
+    # Each entry supplies the usage, summary and a runnable example for help.
+    $commands = [ordered]@{
+        start   = '[script]', 'Start one local test script or all fixtures.', 'start Watch-DiskSpace'
+        list    = '', 'List local scripts and their process IDs.', 'list'
+        logs    = '<pid|name> [tail]', 'Read a local transcript. The default is 20 lines.', 'logs Watch-DiskSpace 5'
+        stop    = '', 'Detach and stop the test fixtures.', 'stop'
+        servers = '[path]', 'Preview an inventory without connecting. Defaults to tests/fleet/server.yml.', 'servers ./hosts.txt'
+        attach  = '<pid|name>', 'Attach to a local script by PID or unique name (experimental).', 'attach Invoke-Mule'
+        bt      = '[pid]', 'Show the attached stack or attach by PID. Alias: backtrace.', 'bt'
+        detach  = '', 'Disconnect and leave the script running.', 'detach'
+        help    = '[command]', 'Show commands or a usage example.', 'help logs'
+        q       = '', 'Quit and clean up fixtures started here. Alias: exit.', 'q'
+    }
+
+    function Show-TraceHelp([string]$Topic)
+    {
+        if ($Topic -eq 'backtrace') { $Topic = 'bt' }
+        if ($Topic -eq 'exit') { $Topic = 'q' }
+        if ($Topic -and -not $commands.Contains($Topic)) {
+            throw "Unknown command '$Topic'. Type help."
+        }
+        foreach ($name in $commands.Keys) {
+            if ($Topic -and $Topic -ne $name) { continue }
+            $syntax, $summary, $example = $commands[$name]
+            $Host.UI.WriteLine(('{0,-26} {1}' -f "$name $syntax", $summary))
+            if ($Topic) { $Host.UI.WriteLine("Example: $example") }
+        }
+    }
 
     $interactive = -not [Console]::IsInputRedirected
     if ($interactive)
@@ -27,7 +42,7 @@ q or exit        Quit
         Set-PSReadLineKeyHandler -Key Tab -Function TabCompleteNext
     }
 
-    $Host.UI.WriteLine($help)
+    Show-TraceHelp
     try
     {
         while ($true)
@@ -99,7 +114,7 @@ q or exit        Quit
                         }
                         Get-TraceCallStack -Id $id | Out-Host
                     }
-                    'help' { $Host.UI.WriteLine($help) }
+                    'help' { Show-TraceHelp $argument }
                     'q'    { return }
                     'exit' { return }
                     default { $Host.UI.WriteLine("Unknown command '$command'. Type help.") }

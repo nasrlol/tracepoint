@@ -1,9 +1,39 @@
 using namespace System.Collections.Generic
-using namespace System.Management.Automation.Language
 using namespace System.Management.Automation.Runspaces
 
 function Connect-TraceTarget
 {
+    <#
+    .SYNOPSIS
+    Attaches to a local PowerShell process for experimental stack inspection.
+    .DESCRIPTION
+    Opens a named pipe to a process you have permission to inspect. Trace keeps
+    one attachment at a time. Connecting to the same PID reuses the attachment.
+    A failed connection leaves the previous attachment intact.
+    .PARAMETER Target
+    Positive local PID or unique script or process name. Script names may include
+    the .ps1 extension. Use a PID from Get-TraceTarget if several scripts match.
+    Id and Name are aliases for this parameter.
+    .INPUTS
+    None.
+    .OUTPUTS
+    None. The attachment is stored in this Trace session.
+    .EXAMPLE
+    Connect-TraceTarget -Name Invoke-Mule
+    try { Get-TraceCallStack } finally { Disconnect-TraceTarget }
+
+    Inspect a running local fixture and release the attachment.
+    .EXAMPLE
+    Connect-TraceTarget -Id 1234
+
+    Attach by PID. Replace 1234 with the local process ID from Get-TraceTarget.
+    .LINK
+    Get-TraceTarget
+    .LINK
+    Get-TraceCallStack
+    .LINK
+    Disconnect-TraceTarget
+    #>
     param(
         [Parameter(Mandatory, Position=0)]
         [Alias('Id', 'Name')]
@@ -77,13 +107,4 @@ function Connect-TraceTarget
     Disconnect-TraceTarget
     $state.TargetId = $id
     $state.Session = $session
-
-
-    # build debug information
-    {
-        $tokens = $null
-        $errors = $null
-        $path = (Resolve-Path ./main.ps1).ProviderPath
-        $null = [Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
-    }
 }

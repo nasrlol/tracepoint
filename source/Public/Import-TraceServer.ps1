@@ -1,5 +1,33 @@
 function Import-TraceServer
 {
+    <#
+    .SYNOPSIS
+    Reads and validates a server inventory for Trace.
+    .DESCRIPTION
+    Returns servers in inventory order after validating the entire file. A bad
+    record fails the import before any server reaches the pipeline. Importing
+    opens no connections. The default SSH port is 22 and debugging defaults to off.
+    .PARAMETER Path
+    Literal path to the inventory. Relative key paths use the inventory directory,
+    except in SSH config files where they use your home directory.
+    .PARAMETER Format
+    Override detection by filename or extension. Use SSHConfig for a renamed
+    OpenSSH config file. YAML inventories require the powershell-yaml module.
+    .INPUTS
+    None.
+    .OUTPUTS
+    TraceServer. Each server includes Name, HostName, Port, UserName, KeyFilePath and Debug.
+    .EXAMPLE
+    Import-TraceServer -Path ./tests/fleet/server.yml | Select-Object Name, HostName, Port
+
+    Inspect the example inventory from the project directory.
+    .EXAMPLE
+    Import-TraceServer -Path ./hosts -Format Text
+
+    Read one host per line from a file without an extension.
+    .LINK
+    Connect-TraceServer
+    #>
     param(
         [Parameter(Mandatory)] [string]$Path,
         [ValidateSet('Yaml','Ini','SSHConfig','Json','Csv','Psd1','Hcl','Toml','Xml','Text','Env')]
