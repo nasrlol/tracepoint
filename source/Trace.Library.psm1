@@ -13,8 +13,6 @@ class TraceScript
     [TraceDebugInfo] $DbgInfo
 }
 
-# NOTE: A pwsh project can contain multiple files which then get imported.
-# after parsing that initial file we should retrieve the files from there
 class TraceTarget
 {
     hidden [PSSession] $Session
@@ -31,17 +29,11 @@ class TraceTarget
 # Debugger state, keeps track of the breakpoints set on a target
 class TraceDebugInfo
 {
-    [int] $TargetId # Parent ID who we belong to
+    [int] $TargetId # PID of the attached process
     [Runspace] $Session
     [List[Breakpoint]] $Breakpoints = [List[Breakpoint]]::new();
 
     [Ast] $Ast;
-
-    # 1. we take a file and a line [file:line]
-    # 2. we take a function
-
-    # NOTE Set-PSBreakpoint takes lines and columns.
-    # but to know this i think we should parse the AST first
 
     # TODO: this only records the breakpoint, it is not set in the target yet.
     [void] SetBreakpoint([int]$line, [Ast]$ast)
@@ -54,8 +46,6 @@ class TraceDebugInfo
         $this.SetBreakpoint([LineBreakpoint]::new($path, $line));
     }
 
-    # TODO: impelment watch window
-    # .. other debuggers allow for breaking on a value change
     [void] SetBreakpoint([Breakpoint]$bp)
     {
         $this.Breakpoints.Add($bp);
@@ -78,8 +68,8 @@ class TraceServer
     [bool]              $Debug
     [List[TraceTarget]] $Targets
     [PSSession]         $Session
-    [string]            $HostName          # ssh name, for WinRM it was ComputerName
-    [int]               $Port = 22         # default ssh port
+    [string]            $HostName
+    [int]               $Port = 22
     [string]            $UserName
     [string]            $KeyFilePath
 }
