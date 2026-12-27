@@ -1,5 +1,6 @@
-~ ai-gebruik (Claude Code) in tracepoint
+~ ai-gebruik in tracepoint
 
+Claude Code
 
 1. todo.txt aanvullen op basis van de MVP (docs/voorstel.md): mijlpalen, volgorde en "fix next"-lijst opgesteld in dezelfde stijl als de todo.txt van ~/dev/compiler (10 dec)
 2. dit bestand opstellen: overzicht van hoe ik ai gebruik in dit project (10 dec)
@@ -8,3 +9,10 @@
 5. tests opgeruimd: Pester-unit- en integratietests verwijderd, alleen de fixtures + Start-Fixtures.ps1/Stop-Fixtures.ps1 blijven als scripts om aan te attachen; build.ps1 doet nu alleen lint (11 dec)
 6. refactor: eigen REPL (Start-TraceRepl) verwijderd, pwsh + PSReadLine is de REPL; lege stubs (Trace-Gui, Trace-Tui, Get-Session, ConvertFrom-TraceCrashOutput, Invoke-TraceDebugAction) verwijderd; publieke cmdlets tijdens de ontwikkeling samen in source/Public/Trace.Commands.ps1; trace.ps1 opent een pwsh met de module geladen (15 dec)
 7. uitleg en review bij Get-TraceTarget (zelf geschreven): waarom Get-PSHostProcessInfo, het scriptpad uit de CommandLine en de gebruiker; twee fouten aangewezen ($proc.ProcessId -> $proc.Id, $line -> $proc.CommandLine) en getest op de fixtures (15 dec)
+9. compileerfouten opgelost in Trace.psm1 en Trace.Commands.ps1: ontbrekende namespaces, Trace-DebugInfo heet nu TraceDebugInfo (geen koppelteken toegestaan), de functies in die klasse zijn methodes, Script en Path terug in TraceTarget (23 dec)
+
+Codex
+
+8. Ik gebruikte AI om de parsers voor serverinventarissen te schrijven voor YAML, INI, SSH-configuratie, JSON, CSV, PSD1, HCL, TOML, XML, platte tekst en .env-bestanden (22 dec).
+10. Ik gebruikte Codex voor de documentatie van de publieke Trace-commando's, de voorbeelden bij Get-Help, de interactieve help en de uitleg in de README (27 dec).
+11. Ik gebruikte Codex om de Pester-tests uit te breiden en fouten die daarbij aan het licht kwamen op te lossen (27 dec).

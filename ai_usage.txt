@@ -1,1 +1,0 @@
-I used AI to write the server inventory parsers for YAML, INI, SSH config, JSON, CSV, PSD1, HCL, TOML, XML, plain text and .env files.

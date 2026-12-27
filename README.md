@@ -33,12 +33,16 @@ stop
 q
 ```
 
-Use `start` for all fixtures, `servers <path>` for another inventory and `help` for the full command list. Quitting stops fixtures started by the REPL. The `attach` and `bt` commands are experimental.
+Type `help` for all commands or `help logs` for a usage example. Use `start` to launch all fixtures. Quitting stops the fixtures started here. The `attach` and `bt` commands are experimental.
+
+`servers <path>` previews an inventory. The prompt lists and reads scripts on the local machine. Use the PowerShell commands below for remote discovery.
 
 The [client](source/Trace.Client.ps1) runs the interactive prompt. In a regular PowerShell session you can use the [library](source/Trace.Library.psm1) directly.
 
 ```powershell
 Import-Module ./source/Trace.psd1
+Get-Command -Module Trace
+Get-Help Get-TraceLog -Full
 Get-TraceTarget | Where-Object Script -eq 'Watch-DiskSpace' | Get-TraceLog -Tail 5
 ```
 
@@ -46,7 +50,7 @@ Pipe a target from `Find-TraceScript` into `Get-TraceLog` to read over its exist
 
 ## Tests and CI
 
-Run `./build.ps1 test` from the development shell to run the same checks as CI. The default `./build.ps1` runs lint. Use `./build.ps1 all` for both.
+Run `./build.ps1 test` from the development shell for the CI suites. Use `./build.ps1 integration` to test local processes, named pipes and remoting without an SSH server. The default `./build.ps1` runs lint. Use `./build.ps1 all` for every check.
 
 The unit tests run first. A seeded fuzz test then generates valid and malformed inventory ports. Finally, the mutation tests change port bounds and boolean parsing in temporary copies of the module. Each change must cause its designated unit test to fail.
 
