@@ -20,10 +20,10 @@ try {
       # runspace when they fire; no 'break' in the action => the script keeps running.
       $d = $r.Debugger
       $bp = @(
-        $d.SetVariableBreakpoint('i', 'Write', [scriptblock]::Create(
-          '[AppDomain]::CurrentDomain.GetData("tp").Enqueue("tracepoint: i=$i")'), $script)
+        $d.SetVariableBreakpoint('index', 'Write', [scriptblock]::Create(
+          '[AppDomain]::CurrentDomain.GetData("tp").Enqueue("tracepoint: index=$index")'), $script)
         $d.SetLineBreakpoint($script, 1, 0, [scriptblock]::Create(
-          '[AppDomain]::CurrentDomain.GetData("tp").Enqueue("snapshot: n=$n i=$i stack=" + ((Get-PSCallStack | Select-Object -Skip 1 | ForEach-Object Location) -join " <- "))'))
+          '[AppDomain]::CurrentDomain.GetData("tp").Enqueue("snapshot: n=$n index=$index stack=" + ((Get-PSCallStack | Select-Object -Skip 1 | ForEach-Object Location) -join " <- "))'))
       )
       Start-Sleep $Seconds
       $bp | ForEach-Object { $null = $d.RemoveBreakpoint($_) }

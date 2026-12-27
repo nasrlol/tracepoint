@@ -3,7 +3,7 @@
 param(
     [int]$Iterations = 0,          # 0 = blijven lopen
     [double]$IntervalSeconds = 3,
-    [int]$Keep = 5
+    [ValidateRange(0, [int]::MaxValue)] [int]$Keep = 5
 )
 $ErrorActionPreference = 'Stop'
 $Sandbox = if ($env:TRACE_SANDBOX) { $env:TRACE_SANDBOX } else { Join-Path $PSScriptRoot '../sandbox' }
@@ -13,7 +13,11 @@ $null = New-Item -ItemType Directory -Force $dataDir, $backupDir
 
 # Startdata als de map leeg is.
 if (-not (Get-ChildItem $dataDir)) {
-    1..5 | ForEach-Object { "document $_" | Set-Content (Join-Path $dataDir "doc$_.txt") }
+    for ($index = 1; $index -le 5; $index++)
+    {
+        $path = Join-Path $dataDir "doc$index.txt"
+        Set-Content -Path $path -Value "document $index"
+    }
 }
 
 for ($teller = 1; $Iterations -eq 0 -or $teller -le $Iterations; $teller++) {
@@ -25,9 +29,11 @@ for ($teller = 1; $Iterations -eq 0 -or $teller -le $Iterations; $teller++) {
     $size = (Get-Item $zip).Length
     "back-up $teller -> $(Split-Path $zip -Leaf) ($size bytes)"
 
-    Get-ChildItem $backupDir -Filter 'backup-*.zip' |
-        Sort-Object Name -Descending |
-        Select-Object -Skip $Keep |
-        Remove-Item
+    $files = Get-ChildItem $backupDir -Filter 'backup-*.zip'
+    $backups = @($files | Sort-Object Name -Descending)
+    for ($index = $Keep; $index -lt $backups.Count; $index++)
+    {
+        Remove-Item -LiteralPath $backups[$index].FullName
+    }
     Start-Sleep -Seconds $IntervalSeconds
 }

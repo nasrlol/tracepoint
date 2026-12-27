@@ -1,4 +1,3 @@
-#!/usr/bin/env pwsh
 # Mule: doelwit om aan te attachen: loopt eindeloos, voorspelbaar, met een functie (callstack),
 # verschillende soorten variabelen en vaste regelnummers voor breakpoints. Stoppen: Ctrl-C.
 #
@@ -7,6 +6,7 @@
 #   variabele $teller (int), $status (object), $history (lijst), $config (hashtable)
 #
 # Andere tools rekenen op deze regelnummers: pas ze hier mee aan als je regels toevoegt.
+
 param(
     [int]$Iterations = 0,          # 0 = blijven lopen
     [double]$IntervalSeconds = 1

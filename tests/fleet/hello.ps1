@@ -1,3 +1,3 @@
 function Greet($n) { "hello $n" }
-$i = 0
-while ($true) { $i++; Greet $i; Start-Sleep 2 }
+$index = 0
+while ($true) { $index++; Greet $index; Start-Sleep 2 }

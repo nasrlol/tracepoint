@@ -12,14 +12,14 @@ breakpoints zetten, zonder interactie, en de waarden terugkrijgen. Keten: host â
 Uitvoer (echt):
 
     attached to pid 879 (/opt/pwsh/pwsh -NoLogo -NoProfile -File /opt/hello.ps1)
-    tracepoint: i=21
-    snapshot: n=21 i=21 stack=hello.ps1: line 1 <- hello.ps1: line 3
-    tracepoint: i=22
+    tracepoint: index=21
+    snapshot: n=21 index=21 stack=hello.ps1: line 1 <- hello.ps1: line 3
+    tracepoint: index=22
     ...
 
 ## Wat werkte / wat niet
-- Werkt: attachen via named pipe binnen de SSH-sessie; variabele-tracepoint (`$i` write) en line-breakpoint met
-  action die `$n`, `$i` en `Get-PSCallStack` vastlegt. Het script loopt gewoon door (actions zonder `break`).
+- Werkt: attachen via named pipe binnen de SSH-sessie; variabele-tracepoint (`$index` write) en line-breakpoint met
+  action die `$n`, `$index` en `Get-PSCallStack` vastlegt. Het script loopt gewoon door (actions zonder `break`).
 - Werkt NIET: `Set-PSBreakpoint -Runspace` in de geattachte runspace â†’
   `Breakpoints cannot be set in the remote session because remote debugging is not supported by the current host.`
   Oplossing: rechtstreeks `$runspace.Debugger.SetVariableBreakpoint()/SetLineBreakpoint()/RemoveBreakpoint()`.

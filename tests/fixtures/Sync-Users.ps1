@@ -18,17 +18,21 @@ $users = Import-Csv $CsvPath
 for ($teller = 1; $Iterations -eq 0 -or $teller -le $Iterations; $teller++) {
     # Per ronde een gebruiker, in een lus over de CSV.
     $user = $users[($teller - 1) % $users.Count]
-    $password = -join ((48..57) + (65..90) + (97..122) | Get-Random -Count 16 | ForEach-Object { [char]$_ })
+    $alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+    $characters = Get-Random -InputObject $alphabet.ToCharArray() -Count 16
+    $password = $characters -join ''
     $credential = [pscredential]::new($user.Name, (ConvertTo-SecureString $password -AsPlainText -Force))
 
     $userHome = Join-Path $homeRoot $user.Name
     $null = New-Item -ItemType Directory -Force $userHome
-    [pscustomobject]@{
+    $profileData = [pscustomobject]@{
         Name       = $credential.UserName
         Department = $user.Department
         Title      = $user.Title
         Created    = (Get-Date).ToString('o')
-    } | ConvertTo-Json | Set-Content (Join-Path $userHome 'profile.json')
+    }
+    $json = ConvertTo-Json -InputObject $profileData
+    Set-Content -Path (Join-Path $userHome 'profile.json') -Value $json
 
     "gebruiker $($credential.UserName) ($($user.Department)) geprovisioneerd"
     Start-Sleep -Seconds $IntervalSeconds

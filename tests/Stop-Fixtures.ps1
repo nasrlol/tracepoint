@@ -1,4 +1,3 @@
-#!/usr/bin/env pwsh
 # Stopt de fixtures die Start-Fixtures.ps1 startte, en niets anders: een PID wordt alleen
 # gestopt als de opdrachtregel van dat proces nog naar dezelfde fixture wijst.
 [CmdletBinding()]
@@ -12,9 +11,12 @@ if (-not (Test-Path $pidFile)) {
     return
 }
 
-foreach ($entry in Get-Content $pidFile -Raw | ConvertFrom-Json) {
-    $p = Get-Process -Id $entry.Id -ErrorAction Ignore
-    if ($p -and $p.CommandLine -like "*$($entry.Path)*") {
+$json = Get-Content -LiteralPath $pidFile -Raw
+$entries = ConvertFrom-Json -InputObject $json
+foreach ($entry in $entries)
+{
+    $process = Get-Process -Id $entry.Id -ErrorAction Ignore
+    if ($process -and $process.CommandLine -like "*$($entry.Path)*") {
         Stop-Process -Id $entry.Id
         "gestopt: $($entry.Name) ($($entry.Id))"
     } else {
