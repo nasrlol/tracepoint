@@ -103,3 +103,76 @@ vm01
         $servers.Port | Should -Be @(2222,22)
     }
 }
+
+Describe 'Inventory validation and defaults' {
+    It 'reads all hosts in a <Shape> in order' -ForEach @(
+        @{ Shape='JSON array'; Data='[{"Name":"a"},{"Name":"b"}]' }
+        @{ Shape='JSON object'; Data='{"servers":[{"Name":"a"},{"Name":"b"}]}' }
+    ) {
+        Set-Content "$TestDrive/hosts.json" $Data
+        (Import-TraceServer "$TestDrive/hosts.json").Name | Should -Be @('a', 'b')
+    }
+
+    It 'emits no partial results when a later server is invalid' {
+        Set-Content "$TestDrive/hosts.json" '[{"Name":"ok"},{"Name":"bad","Port":0}]'
+        $seen = [System.Collections.Generic.List[string]]::new()
+        { Import-TraceServer "$TestDrive/hosts.json" | ForEach-Object { $seen.Add($_.Name) } } |
+            Should -Throw '*invalid port for bad*'
+        $seen.Count | Should -Be 0
+    }
+
+    It 'keeps inherited YAML settings isolated across sibling groups' {
+        Set-Content "$TestDrive/lab.yaml" @'
+all:
+  vars: { ansible_user: reader, ansible_port: 22 }
+  children:
+    web:
+      vars: { ansible_port: 2222, trace_debug: true }
+      hosts:
+        first: { ansible_user: writer }
+    other:
+      hosts:
+        second: {}
+'@
+        $first, $second = Import-TraceServer "$TestDrive/lab.yaml"
+        $first.UserName | Should -Be writer
+        $first.Port | Should -Be 2222
+        $first.Debug | Should -BeTrue
+        $second.UserName | Should -Be reader
+        $second.Port | Should -Be 22
+        $second.Debug | Should -BeFalse
+    }
+
+    It 'preserves a comment character inside a quoted TOML key path' {
+        Set-Content "$TestDrive/lab.toml" @'
+[[servers]]
+Name = 'first'
+KeyFilePath = 'keys/my#key' # relative to the inventory
+Debug = false
+[[servers]]
+Name = "second"
+Debug = true
+'@
+        $first, $second = Import-TraceServer "$TestDrive/lab.toml"
+        $first.KeyFilePath | Should -Be (Join-Path $TestDrive 'keys/my#key')
+        $first.Debug | Should -BeFalse
+        $second.Debug | Should -BeTrue
+    }
+
+    It 'rejects <Case> with an actionable diagnostic' -ForEach @(
+        @{ Case='unknown extension'; File='hosts.unknown'; Data='vm'; Match='*Specify -Format*' }
+        @{ Case='empty list'; File='hosts.txt'; Data='# empty'; Match='*empty inventory*' }
+        @{ Case='missing root'; File='hosts.yml'; Data='hosts: {}'; Match='*top-level all*' }
+        @{ Case='SSH includes'; File='config'; Data='Include other.conf'; Match='*Unsupported SSH directive Include*' }
+        @{ Case='non-server HCL'; File='hosts.hcl'; Data='resource "vm" {}'; Match='*static HCL server block*' }
+        @{ Case='incomplete HCL'; File='hosts.tf'; Data='server "a" {'; Match='*static HCL server block*' }
+        @{ Case='multiple assignments'; File='hosts.tf'; Data='server "a" { UserName = "reader" Port = 22 }'; Match='*one literal HCL assignment*' }
+        @{ Case='missing TOML header'; File='hosts.toml'; Data="Name='a'"; Match='*header*' }
+        @{ Case='unterminated TOML'; File='hosts.toml'; Data="[[servers]]`nName='a"; Match='*Unterminated string*' }
+        @{ Case='duplicate TOML keys'; File='hosts.toml'; Data="[[servers]]`nName='a'`nName='b'"; Match='*Duplicate TOML key Name*' }
+    ) {
+        $path = Join-Path $TestDrive $File
+        Set-Content $path $Data
+        { Import-TraceServer $path } | Should -Throw $Match
+    }
+}
