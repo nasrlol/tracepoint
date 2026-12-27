@@ -98,6 +98,7 @@ $ExecutionContext.SessionState.Module.OnRemove = { Disconnect-TraceTarget }
 # Keep these names in sync with Trace.psd1.
 Export-ModuleMember -Function @(
     'Get-TraceTarget'
+    'Get-TraceLog'
     'Find-TraceScript'
     'Connect-TraceTarget'
     'Disconnect-TraceTarget'

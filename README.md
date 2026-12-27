@@ -4,15 +4,23 @@ Run `./run.ps1` from the development shell to open the test REPL.
 
 ```text
 servers
-start Invoke-Mule
+start Watch-DiskSpace
 list
+logs Watch-DiskSpace 5
 stop
 q
 ```
 
 Use `start` for all fixtures, `servers <path>` for another inventory and `help` for the full command list. Quitting stops fixtures started by the REPL. The `attach` and `bt` commands are experimental.
 
-For a regular PowerShell session, run `Import-Module ./source/Trace.psd1`.
+The [client](source/Trace.Client.ps1) runs the interactive prompt. In a regular PowerShell session you can use the [library](source/Trace.Library.psm1) directly.
+
+```powershell
+Import-Module ./source/Trace.psd1
+Get-TraceTarget | Where-Object Script -eq 'Watch-DiskSpace' | Get-TraceLog -Tail 5
+```
+
+Pipe a target from `Find-TraceScript` into `Get-TraceLog` to read over its existing SSH session. Automatic discovery looks for `Start-Transcript` in a trusted script on disk. Use `-Path` with an absolute log filename when the path is dynamic or the target has a different environment. See [log retrieval](docs/specs/logs.md).
 
 ## Discover running scripts
 

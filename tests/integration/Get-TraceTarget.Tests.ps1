@@ -84,6 +84,43 @@ Describe 'Get-TraceTarget' {
     }
 }
 
+Describe 'Get-TraceLog' {
+    It 'reads the running transcript without attaching to the script' {
+        $file = Join-Path $env:TRACE_SANDBOX 'logs/diskspace.log'
+        $deadline = (Get-Date).AddSeconds(15)
+        while (-not (Select-String -LiteralPath $file -Pattern 'vrij' -Quiet -ErrorAction Ignore) -and
+               (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 200
+        }
+        $target = $targets[$ids['Watch-DiskSpace']]
+        $lines = @($target | Get-TraceLog -Tail 10)
+        $lines.Count | Should -BeLessOrEqual 10
+        $lines[-1].Path | Should -Be $file
+        $lines[-1].Id | Should -Be $target.Id
+        $lines.Line -join ' ' | Should -Match 'vrij'
+    }
+
+    It 'uses the discovery session and never falls back to local files after disconnect' {
+        $runspace = [runspacefactory]::CreateOutOfProcessRunspace($null)
+        try {
+            $runspace.Open()
+            $session = [System.Management.Automation.Runspaces.PSSession]::Create($runspace, 'test', $null)
+            Set-Content "$TestDrive/reader.txt" 'vm01'
+            $server = Import-TraceServer "$TestDrive/reader.txt"
+            $server.Session = $session
+            $target = $server | Find-TraceScript | Where-Object Id -eq $ids['Watch-DiskSpace']
+            $line = $target | Get-TraceLog -Tail 1
+            $line.Server | Should -Be vm01
+            $line.Path | Should -Be (Join-Path $env:TRACE_SANDBOX 'logs/diskspace.log')
+            $runspace.Close()
+            { $target | Get-TraceLog -ErrorAction Stop } | Should -Throw '*vm01*closed*'
+        }
+        finally {
+            $runspace.Dispose()
+        }
+    }
+}
+
 Describe 'Find-TraceScript' {
     It 'runs discovery in a clean session and builds TraceTarget objects on the client' {
         $runspace = [runspacefactory]::CreateOutOfProcessRunspace($null)

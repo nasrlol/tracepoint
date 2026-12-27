@@ -8,6 +8,7 @@ function Enter-TraceRepl
     $help = @'
 start [script]   Start test fixtures
 list             List running scripts
+logs <pid|name> [tail]   Show recent transcript lines (default 20)
 stop             Stop test fixtures
 servers [path]   Read an inventory (default tests/fleet/server.yml)
 attach <pid>     Attach to a script (experimental)
@@ -63,6 +64,19 @@ q or exit        Quit
                         $started = $false
                     }
                     'list' { Get-TraceTarget | Format-Table Id, Script, Path | Out-Host }
+                    'logs' {
+                        if ($argument -notmatch '^(.+?)(?:\s+([0-9]+))?$') {
+                            throw 'Usage: logs <pid|name> [tail]'
+                        }
+                        $name = $Matches[1]
+                        $tail = if ($Matches[2]) { [int]$Matches[2] } else { 20 }
+                        $targets = @(Get-TraceTarget | Where-Object {
+                            [string]$_.Id -eq $name -or $_.Script -eq $name -or "$($_.Script).ps1" -eq $name
+                        })
+                        if (!$targets.Count) { throw "No running script named $name" }
+                        if ($targets.Count -gt 1) { throw "Multiple matches for $name. Specify a PID." }
+                        $targets | Get-TraceLog -Tail $tail | Select-Object -ExpandProperty Line | Out-Host
+                    }
                     'servers' {
                         if (-not $argument) { $argument = "$tests/fleet/server.yml" }
                         Import-TraceServer $argument | Format-Table Name, HostName, Port, UserName, Debug | Out-Host
