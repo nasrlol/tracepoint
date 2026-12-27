@@ -52,3 +52,57 @@ function Find-TraceScript
         }
     }
 }
+
+
+function Find-TraceScriptsParallel
+{
+    param([Parameter(Mandatory, ValueFromPipeline)] [TraceServer]$Server)
+
+    begin
+    {
+        $jobs = @()
+    }
+
+    process
+    {
+        if ($Server.Session.State -ne 'Opened')
+        {
+            Write-Error "$($Server.Name) has no open session. Run Connect-TraceServer first."
+            return
+        }
+
+        $jobs += [pscustomobject]@{
+
+            Server = $Server
+            Job    = Invoke-Command -Session $Server.Session -FilePath $script:DiscoveryScript -AsJob
+        }
+    }
+    # Jobs start in process, so all servers are already working when we wait here.
+    end
+    {
+        if (-not $jobs) { return }
+        $null = Wait-Job -Job $jobs.Job -Timeout 10
+
+        foreach ($item in $jobs)
+        {
+            $entry = $item.Server
+            if ($item.Job.State -eq 'Running')
+            {
+                Write-Error "$($entry.Name): discovery timed out"
+                continue
+            }
+
+            try
+            {
+                $entry.Targets = @(
+                    Receive-Job $item.Job -ErrorAction Stop |
+                      ConvertTo-TraceTarget -Server $entry.Name -Session $entry.Session
+                )
+                $entry.Targets
+            }
+            catch { Write-Error "Discovery failed on $($entry.Name): $_" }
+            finally { Remove-Job $item.Job -Force }
+        }
+    }
+
+}
