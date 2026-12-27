@@ -53,6 +53,35 @@ Aangetoond in `archived/poc/attach`. De keten:
 - Attachen vraagt dezelfde gebruiker als het script, of root: de socket is van die gebruiker.
 - Bij het loskoppelen logt het doelproces een onschuldige `TransportError`.
 
+### De AST van een functie in het doel opvragen
+
+`Get-Command` via de pipe vindt de functies van het script niet: Trace zit in hetzelfde proces,
+maar in een eigen runspace, en functies horen bij een runspace. Er zijn twee manieren om toch aan
+de AST te komen.
+
+**Keuze: `[Parser]::ParseFile`** op het bestand van het script. Dat is genoeg om van een
+functienaam een regelnummer voor `SetLineBreakpoint` te maken.
+
+**Alternatief: een breakpoint-actie als omweg.** Zet een breakpoint op een regel die vaak langskomt.
+De actie draait in runspace 1, voert daar `Get-Command` uit en legt het resultaat in
+`[AppDomain]`-data, die alle runspaces in het proces delen. Trace leest het daar uit en verwijdert
+de breakpoint. Lokaal getest op een draaiend script, met een functie uit een geïmporteerd bestand.
+
+```powershell
+$action = [scriptblock]::Create(
+    '[AppDomain]::CurrentDomain.SetData("fn", (Get-Command Get-Loaded).ScriptBlock.Ast)')
+$breakpoint = $debugger.SetLineBreakpoint($path, $line, 0, $action)
+# wachten op de treffer (met timeout), daarna RemoveBreakpoint en GetData("fn")
+```
+
+| | `ParseFile` | Breakpoint-actie |
+|---|---|---|
+| Voordelen | Eenvoudig; zonder attach te gebruiken en te testen; raakt het script niet aan | Geeft de versie die echt draait, ook als het bestand intussen gewijzigd is; je hoeft niet te weten in welk bestand de functie staat |
+| Nadelen | Leest het bestand zoals het nu op schijf staat, dus regels kunnen verschoven zijn; je moet het bestand kennen; moet draaien op de machine waar het bestand staat | Omslachtig; werkt alleen als de regel geraakt wordt, dus een timeout is nodig; grijpt licht in op het script; de functie moet al geladen zijn |
+
+Als echt stoppen werkt, kan `Debugger.ProcessCommand` de omweg waarschijnlijk vervangen: dat voert
+een commando uit in de gestopte runspace. Dat is nog niet getest.
+
 ### Nog niet aangetoond
 
 - Echt stoppen, rondkijken en hervatten (`DebuggerStop`-event, `Debug-Runspace`).

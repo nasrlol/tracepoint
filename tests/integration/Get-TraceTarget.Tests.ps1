@@ -5,9 +5,12 @@
 
 BeforeDiscovery {
     # Invoke-Crash stopt na een paar seconden vanzelf, dus die laten we hier weg.
-    $script:fixtures = Get-ChildItem (Join-Path $PSScriptRoot '../fixtures') -Filter '*.ps1' |
-        Where-Object BaseName -ne 'Invoke-Crash' |
-        ForEach-Object { @{ Name = $_.BaseName; Path = $_.FullName } }
+    $fixtures = [System.Collections.Generic.List[object]]::new()
+    foreach ($file in Get-ChildItem "$PSScriptRoot/../fixtures" -Filter '*.ps1')
+    {
+        if ($file.BaseName -eq 'Invoke-Crash') { continue }
+        $fixtures.Add(@{ Name = $file.BaseName; Path = $file.FullName })
+    }
 }
 
 BeforeAll {
@@ -17,17 +20,39 @@ BeforeAll {
     $script:oldSandbox = $env:TRACE_SANDBOX
     $env:TRACE_SANDBOX = Join-Path $TestDrive 'sandbox'
 
-    $names = (Get-ChildItem (Join-Path $PSScriptRoot '../fixtures') -Filter '*.ps1' |
-        Where-Object BaseName -ne 'Invoke-Crash').BaseName
-    $null = & (Join-Path $PSScriptRoot '../Start-Fixtures.ps1') -Name $names
-    $script:started = Get-Content (Join-Path $env:TRACE_SANDBOX 'pids.json') -Raw | ConvertFrom-Json
+    $names = [System.Collections.Generic.List[string]]::new()
+    foreach ($file in Get-ChildItem "$PSScriptRoot/../fixtures" -Filter '*.ps1')
+    {
+        if ($file.BaseName -ne 'Invoke-Crash') { $names.Add($file.BaseName) }
+    }
+    $null = & "$PSScriptRoot/../Start-Fixtures.ps1" -Name $names
+    $json = Get-Content "$env:TRACE_SANDBOX/pids.json" -Raw
+    $script:ids = @{}
+    foreach ($entry in ConvertFrom-Json -InputObject $json)
+    {
+        $ids[$entry.Name] = [int]$entry.Id
+    }
 
-    # Een proces verschijnt pas in Get-PSHostProcessInfo als pwsh opgestart is: even wachten.
+    # Wacht tot alle gestarte processen zichtbaar zijn.
     $deadline = (Get-Date).AddSeconds(15)
-    do {
+    do
+    {
         Start-Sleep -Milliseconds 500
-        $script:targets = @(Get-TraceTarget)
-        $missing = $started | Where-Object { $_.Id -notin $targets.Id }
+        $script:targets = @{}
+        foreach ($target in Get-TraceTarget)
+        {
+            $targets[$target.Id] = $target
+        }
+
+        $missing = $false
+        foreach ($id in $ids.Values)
+        {
+            if (-not $targets.ContainsKey($id))
+            {
+                $missing = $true
+                break
+            }
+        }
     } while ($missing -and (Get-Date) -lt $deadline)
 }
 
@@ -39,8 +64,8 @@ AfterAll {
 
 Describe 'Get-TraceTarget' {
     It 'vindt <Name> met het juiste pad' -TestCases $fixtures {
-        $id = ($started | Where-Object Name -eq $Name).Id
-        $target = $targets | Where-Object Id -eq $id
+        $id = $ids[$Name]
+        $target = $targets[$id]
 
         $target | Should -Not -BeNullOrEmpty
         $target.Path | Should -Be $Path
@@ -48,10 +73,51 @@ Describe 'Get-TraceTarget' {
     }
 
     It 'geeft geen processen zonder scriptpad terug' {
-        $targets | Where-Object { -not $_.Path } | Should -BeNullOrEmpty
+        foreach ($target in $targets.Values)
+        {
+            $target.Path | Should -Not -BeNullOrEmpty
+        }
     }
 
     It 'geeft de eigen sessie niet terug' {
-        $targets.Id | Should -Not -Contain $PID
+        $targets.Keys | Should -Not -Contain $PID
+    }
+}
+
+Describe 'Find-TraceScript' {
+    It 'runs discovery in a clean session and builds TraceTarget objects on the client' {
+        $runspace = [runspacefactory]::CreateOutOfProcessRunspace($null)
+        try {
+            $runspace.Open()
+            $session = [System.Management.Automation.Runspaces.PSSession]::Create($runspace, 'test', $null)
+            Set-Content "$TestDrive/hosts.txt" "offline`nvm01"
+            $offline, $server = Import-TraceServer "$TestDrive/hosts.txt"
+            $server.Session = $session
+
+            $connected = $server | Connect-TraceServer
+            $found = @($offline, $connected | Find-TraceScript -ErrorAction SilentlyContinue -ErrorVariable failures)
+            $failures[0].ToString() | Should -Match 'offline'
+            $mule = $found | Where-Object Id -EQ $ids['Invoke-Mule']
+            $mule.GetType().Name | Should -Be TraceTarget
+            $mule.Server | Should -Be vm01
+            $mule.UserName | Should -Not -BeNullOrEmpty
+            $mule.Path | Should -Be $targets[$ids['Invoke-Mule']].Path
+            $server.Targets.Count | Should -Be $found.Count
+            $server.Session.State | Should -Be Opened
+
+            # Simulate a later scan with no script hosts in the remote session.
+            Invoke-Command -Session $session -ScriptBlock { function global:Get-PSHostProcessInfo {} }
+            @($server | Find-TraceScript).Count | Should -Be 0
+            $server.Targets.Count | Should -Be 0
+        }
+        finally {
+            $runspace.Dispose()
+        }
+    }
+
+    It 'reports an unconnected server without running discovery locally' {
+        Set-Content "$TestDrive/closed.txt" 'vm01'
+        $server = Import-TraceServer "$TestDrive/closed.txt"
+        { $server | Find-TraceScript -ErrorAction Stop } | Should -Throw '*vm01*'
     }
 }
