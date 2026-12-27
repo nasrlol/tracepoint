@@ -1,15 +1,26 @@
 #!/usr/bin/env pwsh
-# Een ingang voor lokaal, CI en Emacs.
-#
-#   ./build.ps1               lint
-#   ./build.ps1 test          unit, fuzz, mutation
-#   ./build.ps1 all           lint + test
-#   ./build.ps1 lint          PSScriptAnalyzer op source/, tests/, run.ps1 en build.ps1
-#
-# Fixtures starten en stoppen: gebruik start en stop in ./run.ps1
+
+<#
+.SYNOPSIS
+Checks Trace with PSScriptAnalyzer and Pester.
+.DESCRIPTION
+Run from the Nix development shell. Integration tests start local PowerShell
+processes and use named pipes. They need no SSH server or virtual machine.
+.PARAMETER Task
+lint (default) checks scripts. test runs the CI unit, fuzz and mutation suites.
+integration exercises live processes. all runs every check.
+.EXAMPLE
+./build.ps1 test
+
+Run the same suites as CI.
+.EXAMPLE
+./build.ps1 all
+
+Run lint and all tests, including integration.
+#>
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'lint', 'test')]
+    [ValidateSet('all', 'lint', 'test', 'integration')]
     [string[]]$Task = 'lint'
 )
 $ErrorActionPreference = 'Stop'
@@ -55,18 +66,30 @@ if ('all' -in $Task -or 'lint' -in $Task)
     'alles geslaagd: lint'
 }
 
-if ('all' -in $Task -or 'test' -in $Task)
+if ('all' -in $Task -or 'test' -in $Task -or 'integration' -in $Task)
 {
     Import-Module Pester -MinimumVersion 5.0
-    foreach ($suite in 'unit', 'fuzz')
+}
+
+function Invoke-TraceTestSuite([string]$Suite)
+{
+    Write-Output "== $Suite"
+    $result = Invoke-Pester -Path "$PSScriptRoot/tests/$Suite" -PassThru
+    if ($result.Result -ne 'Passed' -or $result.PassedCount -eq 0)
     {
-        Write-Output "== $suite"
-        $result = Invoke-Pester -Path "$PSScriptRoot/tests/$suite" -PassThru
-        if ($result.Result -ne 'Passed' -or $result.PassedCount -eq 0)
-        {
-            throw "$suite tests failed or no tests ran"
-        }
+        throw "$Suite tests failed or no tests ran"
     }
+}
+
+if ('all' -in $Task -or 'test' -in $Task)
+{
+    Invoke-TraceTestSuite unit
+    Invoke-TraceTestSuite fuzz
     Write-Output '== mutation'
     & "$PSScriptRoot/tests/mutation/Invoke-MutationTests.ps1"
+}
+
+if ('all' -in $Task -or 'integration' -in $Task)
+{
+    Invoke-TraceTestSuite integration
 }
