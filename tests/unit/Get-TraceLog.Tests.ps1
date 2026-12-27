@@ -44,3 +44,51 @@ $null = Start-Transcript -Path $log -Append
         { Get-TraceLog -Path "$TestDrive/log.txt" -Tail 0 } | Should -Throw
     }
 }
+
+Describe 'Transcript selection and pipeline output' {
+    It 'rejects <Case> and suggests an explicit path' -ForEach @(
+        @{ Case = 'a relative log'; Source = "Start-Transcript -Path 'relative.log'" }
+        @{ Case = 'an invalid script'; Source = 'if (' }
+        @{ Case = 'a nested transcript'; Source = 'if ($true) { Start-Transcript -Path "ignored.log" }' }
+        @{ Case = 'an ambiguous log'; Source = "Start-Transcript -Path 'a.log'`nStart-Transcript -Path 'b.log'" }
+    ) {
+        Set-Content "$TestDrive/job.ps1" $Source
+        { & $reader -ScriptPath "$TestDrive/job.ps1" } | Should -Throw '*-Path*'
+    }
+
+    It 'returns no records for an empty log' {
+        $path = Join-Path $TestDrive empty.log
+        Set-Content $path -Value '' -NoNewline
+        @(Get-TraceLog -Path $path) | Should -BeNullOrEmpty
+    }
+
+    It 'uses the explicit log even with an unreadable script and keeps target metadata' {
+        $path = Join-Path $TestDrive chosen.log
+        Set-Content $path -Value 'first', '', 'last'
+        $target = [pscustomobject]@{ Id = 42; Server = 'local'; Script = 'job'; Path = "$TestDrive/missing.ps1" }
+        $rows = @($target | Get-TraceLog -Path $path -Tail 2)
+        $rows.Line | Should -Be @('', 'last')
+        $rows[0].Id | Should -Be 42
+        $rows[0].Script | Should -Be job
+        $rows[0].Server | Should -Be local
+        $rows[0].Path | Should -Be $path
+    }
+
+    It 'reports a failure separately and continues to the next script' {
+        Set-Content "$TestDrive/job.ps1" 'Start-Transcript -Path $missing'
+        Set-Content "$TestDrive/worker.ps1" @'
+$file = Join-Path $PSScriptRoot 'worker.log'
+Start-Transcript -LiteralPath $file
+'@
+        Set-Content "$TestDrive/worker.log" 'ready'
+        $inputs = @(
+            [pscustomobject]@{ Id = 1; Server = 'local'; Script = 'job'; Path = "$TestDrive/job.ps1" }
+            [pscustomobject]@{ Id = 2; Server = 'local'; Script = 'worker'; Path = "$TestDrive/worker.ps1" }
+        )
+        $rows = @($inputs | Get-TraceLog -ErrorAction SilentlyContinue -ErrorVariable failures)
+        "$failures" | Should -Match 'local.*job.*-Path'
+        $rows.Count | Should -Be 1
+        $rows[0].Id | Should -Be 2
+        $rows[0].Line | Should -Be ready
+    }
+}
