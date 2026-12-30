@@ -79,7 +79,7 @@ class TraceDebugInfo
 # Shared by the Trace commands in this PowerShell session.
 $script:TraceState = [TraceDebugInfo]::new()
 
-foreach ($file in Get-ChildItem "$PSScriptRoot/Private", "$PSScriptRoot/Remote/Get-TraceHostInventory.ps1", "$PSScriptRoot/Remote/Get-CallStack.ps1", "$PSScriptRoot/Public" -Recurse -Filter '*.ps1')
+foreach ($file in Get-ChildItem "$PSScriptRoot/Private", "$PSScriptRoot/Remote", "$PSScriptRoot/Public" -Recurse -Filter '*.ps1')
 {
     . $file.FullName
 }

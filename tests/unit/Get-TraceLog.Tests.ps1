@@ -1,6 +1,6 @@
 BeforeAll {
     Import-Module "$PSScriptRoot/../../source/Trace.psd1" -Force
-    $reader = "$PSScriptRoot/../../source/Remote/Get-Log.ps1"
+    . "$PSScriptRoot/../../source/Remote/Get-Log.ps1"
 }
 
 Describe 'Get-TraceLog' {
@@ -19,7 +19,7 @@ Describe 'Get-TraceLog' {
         Set-Content $path -Value 'first','second'
         $scriptPath = Join-Path $TestDrive 'literal.ps1'
         Set-Content $scriptPath -Value "throw 'never run me'`nStart-Transcript -LiteralPath '$path'"
-        (& $reader -ScriptPath $scriptPath -Tail 1).Line | Should -Be 'second'
+        (Get-TraceHostLog -ScriptPath $scriptPath -Tail 1).Line | Should -Be 'second'
     }
 
     It 'resolves simple assignments and Join-Path relative to the script' {
@@ -29,13 +29,13 @@ $log = Join-Path $PSScriptRoot $leaf
 $null = Start-Transcript -Path $log -Append
 '@
         Set-Content "$TestDrive/joined.log" -Value 'joined'
-        (& $reader -ScriptPath "$TestDrive/join.ps1").Line | Should -Be 'joined'
+        (Get-TraceHostLog -ScriptPath "$TestDrive/join.ps1").Line | Should -Be 'joined'
     }
 
     It 'refuses a dynamic expression without running it' {
         $scriptPath = Join-Path $TestDrive 'dynamic.ps1'
         Set-Content $scriptPath -Value "Start-Transcript -Path (New-Item '$TestDrive/unwanted.log')"
-        { & $reader -ScriptPath $scriptPath } | Should -Throw '*-Path*'
+        { Get-TraceHostLog -ScriptPath $scriptPath } | Should -Throw '*-Path*'
         Test-Path "$TestDrive/unwanted.log" | Should -BeFalse
     }
 
@@ -53,7 +53,7 @@ Describe 'Transcript selection and pipeline output' {
         @{ Case = 'an ambiguous log'; Source = "Start-Transcript -Path 'a.log'`nStart-Transcript -Path 'b.log'" }
     ) {
         Set-Content "$TestDrive/job.ps1" $Source
-        { & $reader -ScriptPath "$TestDrive/job.ps1" } | Should -Throw '*-Path*'
+        { Get-TraceHostLog -ScriptPath "$TestDrive/job.ps1" } | Should -Throw '*-Path*'
     }
 
     It 'returns no records for an empty log' {
@@ -90,5 +90,53 @@ Start-Transcript -LiteralPath $file
         $rows.Count | Should -Be 1
         $rows[0].Id | Should -Be 2
         $rows[0].Line | Should -Be ready
+    }
+}
+
+Describe 'File logs' {
+    It 'reads both Invoke-LogRotation files and tolerates a rotation gap' {
+        $old = $env:TRACE_SANDBOX
+        try {
+            $env:TRACE_SANDBOX = $TestDrive
+            $fixture = "$PSScriptRoot/../fixtures/Invoke-LogRotation.ps1"
+            $null = New-Item -ItemType Directory "$TestDrive/app"
+            Set-Content "$TestDrive/app/rotation.log" 'rotated'
+            (Get-TraceHostLog -ScriptPath $fixture).Line | Should -Be 'rotated'
+            Set-Content "$TestDrive/app/app.log" 'first','last'
+            $rows = @(Get-TraceHostLog -ScriptPath $fixture -Tail 1)
+            $rows.Line | Should -Be @('last','rotated')
+            $rows.Path | Should -Be @("$TestDrive/app/app.log","$TestDrive/app/rotation.log")
+        } finally {
+            $env:TRACE_SANDBOX = $old
+        }
+    }
+
+    It 'reads each redirected file once' {
+        Set-Content "$TestDrive/job.ps1" -Value @'
+$log = Join-Path $PSScriptRoot 'output.log'
+if ($true) { 'one' >> $log } else { 'two' > $log }
+'@
+        Set-Content "$TestDrive/output.log" 'ready'
+        @(Get-TraceHostLog -ScriptPath "$TestDrive/job.ps1").Count | Should -Be 1
+    }
+}
+
+Describe 'Named log lookup' {
+    It 'resolves a script name through the module and preserves its metadata' {
+        $path = Join-Path $TestDrive 'worker.log'
+        Set-Content -LiteralPath $path -Value 'first','last'
+        Mock Get-TraceTarget -ModuleName Trace {
+            [pscustomobject]@{ Server = 'local'; Id = 42; Script = 'worker' }
+        }
+        $row = Get-TraceLog -Name worker -Path $path -Tail 1
+        $row.Server | Should -Be 'local'
+        $row.Id | Should -Be 42
+        $row.Line | Should -Be 'last'
+    }
+
+    It 'never falls back to local logs for a disconnected server' {
+        Set-Content "$TestDrive/hosts.txt" 'vm02'
+        $server = Import-TraceServer "$TestDrive/hosts.txt"
+        { Get-TraceLog -Name worker -Server $server -ErrorAction Stop } | Should -Throw '*vm02*'
     }
 }
