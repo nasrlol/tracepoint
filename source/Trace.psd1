@@ -7,9 +7,17 @@
     PowerShellVersion    = '7.4'
     CompatiblePSEditions = 'Core'
 
-    # keep in sync with Export-ModuleMember in Trace.Library.psm1
-    FunctionsToExport    = 'Import-TraceServer', 'Connect-TraceServer', 'Connect-TraceTarget', 'Disconnect-TraceTarget', 'Get-TraceCallStack', 'Get-TraceTarget', 'Find-TraceScript', 'Get-TraceLog'
+    # The only export list: add new public functions here.
+    FunctionsToExport    = @(
+        'Import-TraceServer', 'Connect-TraceServer', 'Test-TraceServer'
+        'Find-TraceScript', 'Get-TraceTarget', 'Get-TraceLog'
+        'Connect-TraceTarget', 'Disconnect-TraceTarget', 'Get-TraceCallStack'
+        'Watch-TraceCrash', 'Get-TraceCrash'
+    )
     CmdletsToExport      = @()
-    AliasesToExport      = @()
+    AliasesToExport      = @(
+        'Find-TraceScriptParallel', 'Test-TraceServerParallel'
+        'Test-TraceServersParallel', 'Test-TraceServerParlallel'
+    )
     VariablesToExport    = @()
 }

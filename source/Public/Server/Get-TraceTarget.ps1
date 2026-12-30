@@ -26,5 +26,8 @@ function Get-TraceTarget
     .LINK
     Get-TraceLog
     #>
-    & $script:DiscoveryScript | ConvertTo-TraceTarget -Server ([Environment]::MachineName)
+    [CmdletBinding()]
+    param()
+
+    (Get-TraceHostInventory).Targets | ConvertTo-TraceTarget -Server ([Environment]::MachineName)
 }

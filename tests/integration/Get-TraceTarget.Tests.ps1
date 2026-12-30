@@ -215,3 +215,29 @@ Describe 'Local debugger connection' {
         (Get-Process -Id $id).HasExited | Should -BeFalse
     }
 }
+
+Describe 'Server checks over remoting' {
+    It 'checks a clean session alongside an offline host without changing the session' {
+        $runspace = [runspacefactory]::CreateOutOfProcessRunspace($null)
+        try {
+            $runspace.Open()
+            Set-Content "$TestDrive/check.txt" -Value 'offline','vm01'
+            $offline, $server = Import-TraceServer "$TestDrive/check.txt"
+            $server.Session = [System.Management.Automation.Runspaces.PSSession]::Create($runspace, 'test', $null)
+            $rows = @(Test-TraceServer -Server @($offline, $server))
+            $rows.Server | Should -Be @('offline','vm01')
+            $rows[1].Subsystem | Should -BeTrue
+            $rows[1].VersionOK | Should -BeTrue
+            $rows[1].Reason | Should -Match 'disabled'
+            $rows[1].AccessibleIds | Should -Contain $ids['Invoke-Mule']
+            $server.Debug = $true
+            Invoke-Command -Session $server.Session -ScriptBlock { function global:Get-PSHostProcessInfo {} }
+            $result = Test-TraceServer $server
+            $result.Ready | Should -BeFalse
+            $result.Reason | Should -Match 'pipe'
+            $server.Session.State | Should -Be Opened
+        } finally {
+            $runspace.Dispose()
+        }
+    }
+}

@@ -29,7 +29,7 @@ Describe 'Trace command help' {
 
     It 'uses approved verbs for the public API' {
         $verbs = (Get-Verb).Verb
-        foreach ($command in Get-Command -Module Trace) {
+        foreach ($command in Get-Command -Module Trace -CommandType Function) {
             $command.Verb | Should -BeIn $verbs
             $command.Noun | Should -Match '^Trace'
         }

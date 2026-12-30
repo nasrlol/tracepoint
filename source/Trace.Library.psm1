@@ -26,6 +26,18 @@ class TraceTarget
     [List[TraceScript]] $RootScripts
 }
 
+class TraceServer
+{
+    [string]            $Name
+    [bool]              $Debug
+    [List[TraceTarget]] $Targets
+    [PSSession]         $Session
+    [string]            $HostName
+    [int]               $Port = 22
+    [string]            $UserName
+    [string]            $KeyFilePath
+}
+
 # Debugger state, keeps track of the breakpoints set on a target
 class TraceDebugInfo
 {
@@ -62,37 +74,22 @@ class TraceDebugInfo
     }
 }
 
-class TraceServer
-{
-    [string]            $Name
-    [bool]              $Debug
-    [List[TraceTarget]] $Targets
-    [PSSession]         $Session
-    [string]            $HostName
-    [int]               $Port = 22
-    [string]            $UserName
-    [string]            $KeyFilePath
-}
 
 # Shared by the Trace commands in this PowerShell session.
 $script:TraceState = [TraceDebugInfo]::new()
-$script:DiscoveryScript = Join-Path $PSScriptRoot 'Remote/Get-Targets.ps1'
 
-foreach ($file in Get-ChildItem "$PSScriptRoot/Private", "$PSScriptRoot/Public" -Recurse -Filter '*.ps1')
+foreach ($file in Get-ChildItem "$PSScriptRoot/Private", "$PSScriptRoot/Remote/Get-TraceHostInventory.ps1", "$PSScriptRoot/Public" -Recurse -Filter '*.ps1')
 {
     . $file.FullName
 }
 
-$ExecutionContext.SessionState.Module.OnRemove = { Disconnect-TraceTarget }
+Set-Alias -Name Find-TraceScriptParallel -Value Find-TraceScript
+Set-Alias -Name Test-TraceServerParallel -Value Test-TraceServer
+Set-Alias -Name Test-TraceServersParallel -Value Test-TraceServer
+Set-Alias -Name Test-TraceServerParlallel -Value Test-TraceServer
 
-# Keep these names in sync with Trace.psd1.
-Export-ModuleMember -Function @(
-    'Get-TraceTarget'
-    'Get-TraceLog'
-    'Find-TraceScript'
-    'Connect-TraceTarget'
-    'Disconnect-TraceTarget'
-    'Get-TraceCallStack'
-    'Import-TraceServer'
-    'Connect-TraceServer'
-)
+# Keep the export list in one place, including when loading the .psm1 directly.
+$manifest = Import-PowerShellDataFile "$PSScriptRoot/Trace.psd1"
+Export-ModuleMember -Function $manifest.FunctionsToExport -Alias $manifest.AliasesToExport
+
+$ExecutionContext.SessionState.Module.OnRemove = { Disconnect-TraceTarget }

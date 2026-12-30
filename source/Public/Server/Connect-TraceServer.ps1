@@ -29,6 +29,8 @@ function Connect-TraceServer
     .LINK
     Find-TraceScript
     #>
+    [CmdletBinding()]
+    [OutputType([TraceServer])]
     param([Parameter(Mandatory, ValueFromPipeline)] [TraceServer]$Server)
 
     # PowerShell calls this block once per server.
@@ -46,7 +48,7 @@ function Connect-TraceServer
             }
             catch
             {
-                Write-Error "$($Server.Name) ($($Server.HostName):$($Server.Port)): kan niet verbinden: $_"
+                Write-Error "$($Server.Name) ($($Server.HostName):$($Server.Port)): connection failed: $_"
                 return
             }
         }
