@@ -1,110 +1,80 @@
-using namespace System.Collections.Generic
-using namespace System.Management.Automation.Runspaces
-
 function Connect-TraceTarget
 {
     <#
     .SYNOPSIS
-    Attaches to a local PowerShell process for experimental stack inspection.
+    Attaches to a local or remote PowerShell script.
     .DESCRIPTION
-    Opens a named pipe to a process you have permission to inspect. Trace keeps
-    one attachment at a time. Connecting to the same PID reuses the attachment.
-    A failed connection leaves the previous attachment intact.
+    Keeps one attachment. A failed pipe open leaves the previous attachment intact.
     .PARAMETER Target
-    Positive local PID or unique script or process name. Script names may include
-    the .ps1 extension. Use a PID from Get-TraceTarget if several scripts match.
-    Id and Name are aliases for this parameter.
-    .INPUTS
-    None.
-    .OUTPUTS
-    None. The attachment is stored in this Trace session.
+    Process ID or unique script or process name, with optional .ps1 extension.
+    .PARAMETER Server
+    Connected inventory server with debugging enabled. Omit for local scripts.
+    .PARAMETER PassThru
+    Return the attached process ID on success.
     .EXAMPLE
-    Connect-TraceTarget -Name Invoke-Mule
-    try { Get-TraceCallStack } finally { Disconnect-TraceTarget }
-
-    Inspect a running local fixture and release the attachment.
+    Connect-TraceTarget Invoke-Mule
     .EXAMPLE
-    Connect-TraceTarget -Id 1234
-
-    Attach by PID. Replace 1234 with the local process ID from Get-TraceTarget.
-    .LINK
-    Get-TraceTarget
-    .LINK
-    Get-TraceCallStack
-    .LINK
-    Disconnect-TraceTarget
+    Connect-TraceTarget -Server $server -Id 944
     #>
     param(
         [Parameter(Mandatory, Position=0)]
         [Alias('Id', 'Name')]
         [ArgumentCompleter({
             $prefix = $args[2]
-            $suggestions = [List[string]]::new()
-            foreach ($process in Get-TraceTarget)
-            {
-                $choices = $process.Script, $process.ProcessName, [string]$process.Id
-                foreach ($choice in $choices)
-                {
-                    if ($choice -like "$prefix*" -and $choice -notin $suggestions)
-                    {
-                        $suggestions.Add($choice)
-                    }
-                }
-            }
-            $suggestions.Sort()
-            return $suggestions
+            Get-TraceTarget | ForEach-Object { $_.Script, $_.ProcessName, [string]$_.Id } |
+                Where-Object { $_ -like "$prefix*" } | Sort-Object -Unique
         })]
-        [string]$Target
+        [string]$Target,
+
+        [ValidateNotNull()]
+        [TraceServer]$Server,
+        [switch]$PassThru
     )
 
-    $id = 0
-    if (-not [int]::TryParse($Target, [ref]$id))
-    {
-        $ids = [List[int]]::new()
-        foreach ($process in Get-TraceTarget)
-        {
-            $fileName = $process.Script + '.ps1'
-            if ($Target -eq $process.Script -or
-                $Target -eq $fileName -or
-                $Target -eq $process.ProcessName)
-            {
-                $ids.Add($process.Id)
-            }
-        }
-
-        if ($ids.Count -eq 0)
-        {
-            throw "No running script named $Target"
-        }
-        if ($ids.Count -gt 1)
-        {
-            throw "Multiple matches for $Target. Specify a PID: $($ids -join ', ')"
-        }
-        $id = $ids[0]
-    }
-
-    if ($id -lt 1 -or $id -eq $PID) { throw "Invalid target PID: $id" }
     $state = $script:TraceState
-    if ($state.TargetId -eq $id -and $state.Session.RunspaceStateInfo.State -eq 'Opened')
-    {
-        return
+    $remote = $null
+    if ($Server) {
+        if (-not $Server.Debug) { throw "Debugging disabled on $($Server.Name)." }
+        $remote = $Server.Session
+        if ($remote.State -ne 'Opened') { throw "Not connected to $($Server.Name)." }
     }
 
-    $pipe = [NamedPipeConnectionInfo]::new($id)
-    $pipe.OpenTimeout = 5000
-    $session = [RunspaceFactory]::CreateRunspace($pipe)
-    try
-    {
-        $session.Open()
-    }
-    catch
-    {
-        $session.Dispose()
-        throw
+    $id = 0
+    if (-not [int]::TryParse($Target, [ref]$id)) {
+        $scriptTarget = Resolve-TraceScript $Server $Target
+        $id = $scriptTarget.Id
     }
 
-    # Keep the previous connection until the new one succeeds.
-    Disconnect-TraceTarget
+    # The pipe must be opened on the machine that owns the PID.
+    $open = {
+        param($id, $onServer)
+        if ($id -lt 1 -or $id -eq $PID) { throw "Invalid target PID: $id" }
+        if ($onServer -and $global:TracePipe.ConnectionInfo.ProcessId -eq $id -and
+            $global:TracePipe.RunspaceStateInfo.State -eq 'Opened') { return }
+        if (-not (Get-Process -Id $id -ErrorAction Ignore)) {
+            if ($onServer) { throw "No remote process with PID $id." }
+            throw "No local process with PID $id."
+        }
+        $pipe = [System.Management.Automation.Runspaces.NamedPipeConnectionInfo]::new($id)
+        $pipe.OpenTimeout = 5000
+        $session = [runspacefactory]::CreateRunspace($pipe)
+        try { $session.Open() } catch { $session.Dispose(); throw }
+        if (!$onServer) { return $session }
+
+        # Keep the live runspace in this SSH session across commands.
+        if ($global:TracePipe) { $global:TracePipe.Dispose() }
+        $global:TracePipe = $session
+    }
+
+    if ($remote) {
+        Invoke-Command -Session $remote -ScriptBlock $open -ArgumentList $id, $true -ErrorAction Stop
+        if ($remote -ne $state.RemoteSession) { Disconnect-TraceTarget }
+        $state.RemoteSession = $remote
+    } elseif ($state.TargetId -ne $id -or $state.Session.RunspaceStateInfo.State -ne 'Opened') {
+        $session = & $open $id $false
+        Disconnect-TraceTarget
+        $state.Session = $session
+    }
     $state.TargetId = $id
-    $state.Session = $session
+    if ($PassThru) { return $id }
 }

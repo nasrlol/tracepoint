@@ -41,6 +41,11 @@ Describe 'Local attachment' {
         { Connect-TraceTarget worker.ps1 } | Should -Throw '*101, 102*'
     }
 
+    It 'reports a PID that does not exist on this machine' {
+        # Above the highest PID Linux can assign (4194304).
+        { Connect-TraceTarget -Id 2000000000 } | Should -Throw '*No local process with PID 2000000000*'
+    }
+
     It 'allows repeated disconnects and reports a missing attachment' {
         Disconnect-TraceTarget
         Disconnect-TraceTarget
