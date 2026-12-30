@@ -1,160 +1,161 @@
-Import-Module "$PSScriptRoot/Trace.psd1" -Force -ErrorAction Stop
+using namespace Microsoft.PowerShell
+using module ./Trace.psd1
+
+foreach ($file in Get-ChildItem "$PSScriptRoot/Client" -Filter '*.ps1' -File) {
+    . $file.FullName
+}
+
+class TraceClientState
+{
+    [TraceServer] $CurrentServer
+    [int] $CurrentId
+    [TraceServer[]] $Inventory = @()
+    [TraceServer[]] $Servers = @()
+    [bool] $StartedFixtures
+}
+
+function Read-TraceInput
+{
+    if ([Console]::IsInputRedirected) { return [Console]::ReadLine() }
+
+    $Host.UI.Write('trace: ')
+    return [PSConsoleReadLine]::ReadLine([runspace]::DefaultRunspace, $ExecutionContext, $true)
+}
+
+# Resolve the server once. Keep the PID or name intact so attach can open a PID directly.
+function Resolve-TraceTarget($state, [string]$text)
+{
+    $parts = $text.Split(':')
+    if ($parts.Count -gt 2 -or '' -in $parts) {
+        throw "Invalid target '$text'. Use [server:]<pid|name>."
+    }
+    if ($parts.Count -eq 1) { return @{ Target = $text } }
+
+    $server = Resolve-ClientServer $state $parts[0]
+    return @{ Server = $server; Target = $parts[1] }
+}
+
+function Resolve-ClientServer($state, $name)
+{
+    foreach ($server in $state.Servers) {
+        if ($server.Name -eq $name) { return $server }
+    }
+    throw "Not connected to $name."
+}
+
+function Invoke-ClientAttach($state, $argument)
+{
+    if (!$argument) { throw 'Usage: attach [server:]<pid|name>' }
+    $target = Resolve-TraceTarget $state $argument
+    $id = Connect-TraceTarget @target -PassThru
+    $state.CurrentServer = $target.Server
+    $state.CurrentId = $id
+}
+
+function Invoke-ClientDetach($state)
+{
+    Disconnect-TraceTarget
+    $state.CurrentServer = $null
+    $state.CurrentId = 0
+}
+
+function Invoke-ClientWatch($state, [string]$argument, [switch]$Remove)
+{
+    $kind, $targets = $argument.Split(' ', 2, 'TrimEntries')
+    if ($kind -ne 'crash') { throw 'Usage: watch crash [server:pid,server:pid,...]' }
+    if (!$targets) {
+        if (!$state.CurrentId) { throw 'Attach first or specify a target.' }
+        $targets = [string]$state.CurrentId
+        if ($state.CurrentServer) { $targets = "$($state.CurrentServer.Name):$targets" }
+    }
+
+    foreach ($name in $targets.Split(',', 'TrimEntries')) {
+        try {
+            $target = Resolve-TraceTarget $state $name
+            $result = Watch-TraceCrash @target -Remove:$Remove -ErrorAction Stop
+            $Host.UI.WriteLine("$($result.Server):$($result.Id) - $($result.Watcher)")
+        } catch {
+            Write-Warning "${name}: $($_.Exception.Message)"
+        }
+    }
+}
+
+function Show-ClientCrashes($state, [string]$argument)
+{
+    $name, $id = $argument.Split(' ', 2, 'TrimEntries')
+    $options = @{}
+    if ($name) {
+        $options.Server = Resolve-ClientServer $state $name
+    }
+    if ($id) { $options.Id = [int]$id }
+    $reports = Get-TraceCrash @options
+    if (!$reports) { $Host.UI.WriteLine('No error snapshots found.'); return }
+    $reports | Format-List Server, Id, Time, Script, Line, ErrorType, Variables, CallStack | Out-Host
+}
+
+function Invoke-ClientBacktrace($state, $argument)
+{
+    if (!$argument) {
+        Get-TraceCallStack | Out-Host
+        return
+    }
+    $id = 0
+    if (![int]::TryParse($argument, [ref]$id) -or $id -lt 1) { throw 'Usage: bt [pid]' }
+    Invoke-ClientAttach $state $id
+    Get-TraceCallStack | Out-Host
+}
 
 function Enter-TraceRepl
 {
     $ErrorActionPreference = 'Stop'
-    $tests = Join-Path $PSScriptRoot '../tests'
-    $started = $false
-    $servers = @() # connected servers, filled by connect
-    # Each entry supplies the usage, summary and a runnable example for help.
-    $commands = [ordered]@{
-        start   = '[script]', 'Start one local test script or all fixtures.', 'start Watch-DiskSpace'
-        list    = '', 'List local scripts and their process IDs.', 'list'
-        logs    = '<pid|name> [tail]', 'Read a local transcript. The default is 20 lines.', 'logs Watch-DiskSpace 5'
-        stop    = '', 'Detach and stop the test fixtures.', 'stop'
-        clear   = '', 'Clear the screen.', 'clear'
-        servers = '[path]', 'Preview an inventory without connecting. Defaults to tests/fleet/server.yml.', 'servers ./hosts.txt'
-        connect = '<path>', 'Connect to the servers in an inventory (YAML, INI, SSH config, JSON, CSV, PSD1, HCL, TOML, XML, text or .env).', 'connect ./tests/fleet/server.yml'
-        scan    = '', 'List scripts on the connected servers.', 'scan'
-        attach  = '<pid|name>', 'Attach to a local script by PID or unique name (experimental).', 'attach Invoke-Mule'
-        bt      = '[pid]', 'Show the attached stack or attach by PID. Alias: backtrace.', 'bt'
-        detach  = '', 'Disconnect and leave the script running.', 'detach'
-        help    = '[command]', 'Show commands or a usage example.', 'help logs'
-        q       = '', 'Quit and clean up fixtures started here. Alias: exit.', 'q'
-    }
-
-    function Show-TraceHelp([string]$Topic)
-    {
-        if ($Topic -eq 'backtrace') { $Topic = 'bt' }
-        if ($Topic -eq 'exit') { $Topic = 'q' }
-        if ($Topic -and -not $commands.Contains($Topic)) {
-            throw "Unknown command '$Topic'. Type help."
-        }
-        foreach ($name in $commands.Keys) {
-            if ($Topic -and $Topic -ne $name) { continue }
-            $syntax, $summary, $example = $commands[$name]
-            $Host.UI.WriteLine(('{0,-26} {1}' -f "$name $syntax", $summary))
-            if ($Topic) { $Host.UI.WriteLine("Example: $example") }
-        }
-    }
-
-    $interactive = -not [Console]::IsInputRedirected
-    if ($interactive)
-    {
+    $state = [TraceClientState]::new()
+    if (![Console]::IsInputRedirected) {
         Import-Module PSReadLine
         Set-Alias attach Connect-TraceTarget
         Set-PSReadLineKeyHandler -Key Tab -Function TabCompleteNext
     }
 
     Show-TraceHelp
-    try
-    {
-        while ($true)
-        {
-            if (-not $interactive)
-            {
-                $line = [Console]::ReadLine()
-            }
-            else
-            {
-                $Host.UI.Write('trace: ')
-                $line = [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine([runspace]::DefaultRunspace, $ExecutionContext, $true)
-            }
+    try {
+        while ($true) {
+            $line = Read-TraceInput
             if ($null -eq $line) { return }
+            $command, $argument = $line.Trim().Split(' ', 2, 'TrimEntries')
+            if (!$command) { continue }
 
-            $parts = $line.Trim().Split(' ', 2, 'TrimEntries')
-            $command = $parts[0]
-            $argument = $parts[1]
-            if (-not $command) { continue }
-            if ($command -eq 'backtrace') { $command = 'bt' }
-
-            try
-            {
-                switch ($command)
-                {
-                    'start' {
-                        if (-not $argument) { $argument = '*' }
-                        & "$tests/Start-Fixtures.ps1" -Name $argument
-                        $started = $true
-                    }
-                    'stop' {
-                        Disconnect-TraceTarget
-                        & "$tests/Stop-Fixtures.ps1"
-                        $started = $false
-                    }
-                    'clear' { Clear-Host }
-                    'list' { Get-TraceTarget | Format-Table Id, Script, Path | Out-Host }
-                    'logs' {
-                        if ($argument -notmatch '^(.+?)(?:\s+([0-9]+))?$') {
-                            throw 'Usage: logs <pid|name> [tail]'
-                        }
-                        $name = $Matches[1]
-                        $tail = if ($Matches[2]) { [int]$Matches[2] } else { 20 }
-                        $targets = @(Get-TraceTarget | Where-Object {
-                                         [string]$_.Id -eq $name -or $_.Script -eq $name -or "$($_.Script).ps1" -eq $name
-                                     })
-                        if (!$targets.Count) { throw "No running script named $name" }
-                        if ($targets.Count -gt 1) { throw "Multiple matches for $name. Specify a PID." }
-                        $targets | Get-TraceLog -Tail $tail | Select-Object -ExpandProperty Line | Out-Host
-                    }
-                    'servers' {
-                        if (-not $argument) { $argument = "$tests/fleet/server.yml" }
-                        Import-TraceServer $argument | Format-Table Name, HostName, Port, UserName, Debug | Out-Host
-                    }
-                    'connect' {
-                        if (-not $argument) { throw 'Usage: connect <path>' }
-                        # One unreachable server must not stop the others.
-                        $all = @(Import-TraceServer $argument)
-                        $new = @($all | Connect-TraceServer -ErrorAction SilentlyContinue)
-
-                        foreach ($server in $servers) { Remove-PSSession $server.Session }
-                        $servers = $new
-                        $servers | Format-Table Name, HostName, Port, UserName | Out-Host
-                        foreach ($server in $all) {
-                            if (-not $server.Session) { $Host.UI.WriteLine("Not connected: $($server.Name)") }
-                        }
-                    }
-                    'scan' {
-                        if (-not $servers) { throw 'Not connected. Use connect <path> first.' }
-                        $servers | Find-TraceScript -ErrorAction Continue |
-                          Format-Table Server, Id, UserName, Script, Path | Out-Host
-                    }
-                    'attach' {
-                        if (-not $argument) { throw 'Usage: attach <pid or name>' }
-                        Connect-TraceTarget $argument
-                    }
-                    'detach' { Disconnect-TraceTarget }
-                    'bt' {
-                        if (-not $argument)
-                        {
-                            Get-TraceCallStack | Out-Host
-                            continue
-                        }
-                        $id = 0
-                        if (-not [int]::TryParse($argument, [ref]$id) -or $id -lt 1)
-                        {
-                            throw 'Usage: bt [pid]'
-                        }
-                        Get-TraceCallStack -Id $id | Out-Host
-                    }
-                    'help' { Show-TraceHelp $argument }
-                    'q'    { return }
-                    'exit' { return }
-                    default { $Host.UI.WriteLine("Unknown command '$command'. Type help.") }
+            try {
+                switch ($command) {
+                    'start'     { Start-ClientFixtures $state $argument }
+                    'stop'      { Stop-ClientFixtures $state }
+                    'clear'     { Clear-Host }
+                    'list'      { Get-TraceTarget | Format-Table Id, Script, Path | Out-Host }
+                    'logs'      { Invoke-ClientLogs $state $argument }
+                    'servers'   { Invoke-ClientServers $argument }
+                    'connect'   { Invoke-ClientConnect $state $argument }
+                    'test'      { Invoke-ClientTest $state $argument }
+                    'scan'      { Invoke-ClientScan $state }
+                    'attach'    { Invoke-ClientAttach $state $argument }
+                    'watch'     { Invoke-ClientWatch $state $argument }
+                    'unwatch'   { Invoke-ClientWatch $state $argument -Remove }
+                    'crashes'   { Show-ClientCrashes $state $argument }
+                    'detach'    { Invoke-ClientDetach $state }
+                    'bt'        { Invoke-ClientBacktrace $state $argument }
+                    'backtrace' { Invoke-ClientBacktrace $state $argument }
+                    'help'      { Show-TraceHelp $argument }
+                    'q'         { return }
+                    'exit'      { return }
+                    'quit'      { return }
+                    default     { $Host.UI.WriteLine("Unknown command '$command'. Type help.") }
                 }
-            }
-            catch
-            {
+            } catch {
                 Write-Warning $_.Exception.Message
             }
         }
-    }
-    finally
-    {
-        Disconnect-TraceTarget
-        foreach ($server in $servers) { Remove-PSSession $server.Session }
-        if ($started) { & "$tests/Stop-Fixtures.ps1" }
+    } finally {
+        Invoke-ClientDetach $state
+        Close-ClientSessions $state.Servers
+        if ($state.StartedFixtures) { & "$PSScriptRoot/../tests/Stop-Fixtures.ps1" }
     }
 }
 
-Enter-TraceRepl
+if ($MyInvocation.InvocationName -ne '.') { Enter-TraceRepl }
