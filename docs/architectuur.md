@@ -19,6 +19,19 @@ Trace-module                          sshd
 Alle logica zit in de module op de beheermachine. Op een server zijn alleen
 `pwsh` (7.4 of hoger) en het `powershell`-subsystem van sshd nodig.
 
+## Indeling van de module
+
+- `source/Client/` verwerkt invoer en toont resultaten. De prompt gebruikt de publieke functies van de module.
+- `source/Public/Server/` bevat de inventaris, verbindingen, controles en discovery. `source/Public/Monitoring/` bevat de loglezer.
+- `source/Private/Inventory/` valideert inventarisregels en bouwt de resultaten van een servercontrole. De parsers blijven in `source/Private/Parsers/`.
+- `source/Private/Transport/` voert opdrachten uit in bestaande sessies. Een opdracht sluit alleen de eigen PowerShell-instantie af. De client beheert de SSH-sessies.
+- `source/Remote/Get-TraceHostInventory.ps1` levert dezelfde procesinformatie voor discovery en servercontroles. De functies in Remote kunnen zonder installatie van Trace op een server draaien.
+
+`Find-TraceScript` en `Test-TraceServer` accepteren zowel een server als een reeks servers.
+Standaard lopen er maximaal 32 opdrachten tegelijk met een gezamenlijke timeout van 10 seconden.
+Discovery geeft resultaten door zodra een server antwoordt. De controle bewaart de volgorde van de inventaris.
+De vroegere parallelle functienamen blijven beschikbaar als aliassen.
+
 ## Debugging van licht tot diep
 
 | Niveau | Hoe | Grijpt in? |
