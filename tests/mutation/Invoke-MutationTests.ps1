@@ -13,7 +13,8 @@ foreach ($mutation in $mutations) {
         Copy-Item "$root/source" $temp.FullName -Recurse -Exclude '.#*'
         $tests = New-Item -ItemType Directory -Path "$temp/tests"
         Copy-Item "$root/tests/unit" $tests.FullName -Recurse -Exclude '.#*'
-        $file = "$temp/source/Public/Import-TraceServer.ps1"
+        Copy-Item "$root/tests/fixtures" $tests.FullName -Recurse -Exclude '.#*'
+        $file = "$temp/source/Private/Inventory/ConvertTo-TraceServer.ps1"
         $code = Get-Content -LiteralPath $file -Raw
         if ([regex]::Matches($code, [regex]::Escape($mutation.Before)).Count -ne 1) {
             throw "Expected one mutation site for $($mutation.Before)"
